@@ -255,6 +255,9 @@ function filter_nav_groups(array $groups): array
 
 function layout_start(string $title, array $user, array $opts = []): void
 {
+    if (function_exists('handle_expired_account_actions')) {
+        handle_expired_account_actions();
+    }
     if (function_exists('handle_desk_welcome_dismiss')) {
         handle_desk_welcome_dismiss();
     }
@@ -954,6 +957,9 @@ if ($sheetJs): ?>
 <?php if ($pdfJs): ?>
 <script src="<?= h(asset('js/pdf-download.js')) ?>" defer data-html2pdf="<?= h(asset('js/vendor/html2pdf.bundle.min.js')) ?>"></script>
 <?php endif; ?>
+<?php if (!$admin && function_exists('render_expired_account_pop')) {
+    render_expired_account_pop(current_user() ?: []);
+} ?>
 <?php if (!$admin && function_exists('render_desk_welcome_pop')) {
     render_desk_welcome_pop(current_user() ?: []);
 } ?>

@@ -56,7 +56,21 @@ function db_has_column(mysqli $db, string $table, string $column, bool $refresh 
 /** Bump when folio_ensure_* / migrate paths change so one request re-runs schema ensures after deploy. */
 function folio_schema_stamp(): string
 {
-    return '85';
+    return '86';
+}
+
+/** One-time client 2-day expiry grace request (subscribe gate). */
+function folio_ensure_expiry_grace(mysqli $db): void
+{
+    static $ready = false;
+    if ($ready) {
+        return;
+    }
+    $ready = true;
+    if (!db_has_column($db, 'companies', 'expiry_grace_at')) {
+        @$db->query('ALTER TABLE companies ADD COLUMN expiry_grace_at DATETIME NULL');
+        db_has_column($db, 'companies', 'expiry_grace_at', true);
+    }
 }
 
 /**
@@ -1832,6 +1846,7 @@ function folio_migrate(mysqli $db): void
     folio_ensure_purge_ofagros_fees($db);
     folio_ensure_company_sales_agent($db);
     folio_ensure_fee_proportional_expiry($db);
+    folio_ensure_expiry_grace($db);
 
     $tables = $db->query("SHOW TABLES LIKE 'users'");
     if (!$tables || $tables->num_rows === 0) {

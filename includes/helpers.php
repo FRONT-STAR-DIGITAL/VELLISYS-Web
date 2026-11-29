@@ -6106,6 +6106,103 @@ function company_fee_expired(?array $company): bool
     return $days !== null && $days < 0;
 }
 
+/** Testing ended or paid term ended - desk should show the subscribe gate. */
+function company_access_expired(?array $company): bool
+{
+    if (!$company) {
+        return false;
+    }
+    if (function_exists('company_is_testing') && company_is_testing($company)
+        && function_exists('company_testing_expired') && company_testing_expired($company)) {
+        return true;
+    }
+    return company_fee_expired($company);
+}
+
+/** Client already used their one-time 2-day grace request. */
+function company_expiry_grace_used(?array $company): bool
+{
+    if (!$company) {
+        return false;
+    }
+    return trim((string) ($company['expiry_grace_at'] ?? '')) !== '';
+}
+
+/**
+ * Grant a one-time +2 day extension after expiry (testing or paid).
+ *
+ * @return array{ok:bool,error?:string,expires_at?:string}
+ */
+function company_request_expiry_grace(int $companyId): array
+{
+    if ($companyId < 1) {
+        return ['ok' => false, 'error' => 'Company not found.'];
+    }
+    if (function_exists('folio_ensure_expiry_grace')) {
+        folio_ensure_expiry_grace(db());
+    }
+    $co = db_one('SELECT * FROM companies WHERE id = ?', 'i', [$companyId]);
+    if (!$co) {
+        return ['ok' => false, 'error' => 'Company not found.'];
+    }
+    if (!company_access_expired($co)) {
+        return ['ok' => false, 'error' => 'This desk is still active.'];
+    }
+    if (company_expiry_grace_used($co)) {
+        return ['ok' => false, 'error' => 'The 2-day request was already used. Please subscribe to continue.'];
+    }
+    $isTesting = function_exists('company_is_testing') && company_is_testing($co);
+    if ($isTesting) {
+        if (!function_exists('sales_adjust_testing_days')) {
+            return ['ok' => false, 'error' => 'Could not extend testing.'];
+        }
+        $done = sales_adjust_testing_days($companyId, 2);
+        if (empty($done['ok'])) {
+            return ['ok' => false, 'error' => (string) ($done['error'] ?? 'Could not extend testing.')];
+        }
+        $stamp = (string) ($done['expires_at'] ?? '');
+    } else {
+        $done = company_extend_expiry_days($companyId, 2);
+        if (empty($done['ok'])) {
+            return ['ok' => false, 'error' => (string) ($done['error'] ?? 'Could not extend access.')];
+        }
+        $stamp = (string) ($done['expires_at'] ?? '');
+    }
+    $hasCol = function_exists('db_has_column') && db_has_column(db(), 'companies', 'expiry_grace_at');
+    if ($hasCol) {
+        db_exec('UPDATE companies SET expiry_grace_at = NOW() WHERE id = ?', 'i', [$companyId]);
+    }
+    if (function_exists('current_company')) {
+        current_company(true);
+    }
+    $name = trim((string) ($co['name'] ?? 'Company'));
+    if (function_exists('notify_platform')) {
+        $kind = $isTesting ? 'testing' : 'subscription';
+        $html = '<p style="margin:0"><strong>' . h($name) . '</strong> requested a one-time 2-day extension after '
+            . h($kind) . ' expiry.</p>'
+            . '<p style="margin:10px 0 0">New end: <strong>' . h($stamp !== '' ? $stamp : 'updated') . '</strong>. '
+            . 'Please follow up so they subscribe (installments are fine).</p>';
+        $text = $name . ' requested a one-time 2-day extension after ' . $kind
+            . ' expiry. New end: ' . ($stamp !== '' ? $stamp : 'updated') . '.';
+        notify_platform('2-day grace: ' . $name, $html, $text);
+    }
+    return ['ok' => true, 'expires_at' => $stamp];
+}
+
+function company_subscribe_whatsapp_url(?array $company = null): string
+{
+    $name = trim((string) ($company['name'] ?? ''));
+    $msg = $name !== ''
+        ? 'Hello Vellisys, I want to subscribe / renew for ' . $name . '. I can pay in installments if needed.'
+        : 'Hello Vellisys, I want to subscribe / renew. I can pay in installments if needed.';
+    $phones = function_exists('product_phones') ? product_phones() : [];
+    $phone = (string) ($phones[0] ?? '');
+    if ($phone !== '' && function_exists('phone_whatsapp_href')) {
+        return phone_whatsapp_href($phone, $msg);
+    }
+    return function_exists('public_packages_url') ? public_packages_url() : url('index.php#pricing');
+}
+
 /**
  * Reminder milestones before fee expiry (days left).
  *
@@ -6364,8 +6461,90 @@ function handle_desk_welcome_dismiss(): void
     redirect($next);
 }
 
+function handle_expired_account_actions(): void
+{
+    if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST' || post('action') !== 'request_expiry_grace') {
+        return;
+    }
+    if (!csrf_valid()) {
+        flash('Please try again.', 'err');
+        redirect(basename($_SERVER['SCRIPT_NAME'] ?? 'dashboard.php'));
+    }
+    $user = current_user();
+    if (!$user || ($user['role'] ?? '') === 'platform' || (function_exists('is_acting_admin') && is_acting_admin())) {
+        return;
+    }
+    $cid = (int) ($_SESSION['company_id'] ?? ($user['company_id'] ?? 0));
+    if ($cid < 1) {
+        return;
+    }
+    $done = company_request_expiry_grace($cid);
+    if (!empty($done['ok'])) {
+        flash('2 days added. Please subscribe before this short extension ends - installments are fine.', 'ok');
+    } else {
+        flash((string) ($done['error'] ?? 'Could not add 2 days.'), 'err');
+    }
+    redirect('dashboard.php');
+}
+
+function render_expired_account_pop(array $user): void
+{
+    if (!$user || ($user['role'] ?? '') === 'platform' || ($user['role'] ?? '') === 'sales_agent') {
+        return;
+    }
+    if (function_exists('is_acting_admin') && is_acting_admin()) {
+        return;
+    }
+    if (function_exists('sales_demo_active') && sales_demo_active()) {
+        return;
+    }
+    $company = function_exists('current_company') ? current_company() : null;
+    if (!$company || !company_access_expired($company)) {
+        return;
+    }
+    $testing = function_exists('company_is_testing') && company_is_testing($company);
+    $graceUsed = company_expiry_grace_used($company);
+    // After the one-time 2-day ask, only show Account expired + Subscribe.
+    $title = $graceUsed ? 'Account expired' : ($testing ? 'Testing expired' : 'Account expired');
+    $lead = $graceUsed
+        ? 'Account expired. Subscribe to continue.'
+        : ($testing
+            ? 'Your testing access has ended. Subscribe to continue, or request 2 more days once.'
+            : 'Your subscription has ended. Subscribe to continue, or request 2 more days once.');
+    $subscribeHref = company_subscribe_whatsapp_url($company);
+    $phones = implode(' or ', product_phones());
+    ?>
+  <div class="welcome-pop expired-pop" role="dialog" aria-modal="true" aria-labelledby="expired-account-title">
+    <div class="welcome-pop-card">
+      <p class="welcome-kicker"><?= $graceUsed ? 'Subscription' : ($testing ? 'Testing desk' : 'Subscription') ?></p>
+      <h2 id="expired-account-title"><?= h($title) ?></h2>
+      <p class="welcome-lead"><?= h($lead) ?></p>
+      <p class="welcome-help">You can subscribe even in installments - pay part now and we activate only the time that matches what you paid.</p>
+      <?php if (!$graceUsed): ?>
+      <p class="welcome-help">Call <?= h($phones) ?> or write <?= h(product_email()) ?>.</p>
+      <?php endif; ?>
+      <div class="welcome-actions">
+        <a class="btn" href="<?= h($subscribeHref) ?>" target="_blank" rel="noopener"><?= icon('whatsapp', 16) ?>Subscribe</a>
+        <?php if (!$graceUsed): ?>
+        <form method="post">
+          <?= csrf_field() ?>
+          <input type="hidden" name="action" value="request_expiry_grace">
+          <button class="btn ghost" type="submit"><?= icon('calendar', 16) ?>Request for 2 days</button>
+        </form>
+        <?php endif; ?>
+        <a class="btn ghost" href="<?= h(url('logout.php')) ?>"><?= icon('logout', 16) ?>Sign out</a>
+      </div>
+    </div>
+  </div>
+    <?php
+}
+
 function render_desk_welcome_pop(array $user): void
 {
+    $company = function_exists('current_company') ? current_company() : null;
+    if ($company && function_exists('company_access_expired') && company_access_expired($company)) {
+        return;
+    }
     if (!desk_welcome_pending($user) || is_acting_admin()) {
         return;
     }

@@ -77,32 +77,17 @@ function require_member(): array
             'i',
             [$cid]
         );
-        if ($co && function_exists('company_testing_expired') && company_testing_expired($co)) {
-            // Keep sales-demo return path if an agent was walking the desk.
+        // Expired testing / paid term: keep the login and show the subscribe gate
+        // on the desk. Sales demos still leave so agents are not stuck on a dead desk.
+        if ($co && function_exists('company_access_expired') && company_access_expired($co)) {
             if (function_exists('sales_demo_active') && sales_demo_active() && function_exists('sales_demo_leave')) {
                 sales_demo_leave();
-                flash('That testing desk has ended.', 'err');
+                $msg = (function_exists('company_is_testing') && company_is_testing($co))
+                    ? 'That testing desk has ended.'
+                    : 'Account expired. Please pay some money to login.';
+                flash($msg, 'err');
                 redirect(function_exists('sales_home') ? sales_home() : 'sales_home.php');
             }
-            unset($_SESSION['user_id'], $_SESSION['company_id'], $_SESSION['role'], $_SESSION['acting_company_id']);
-            if (function_exists('clear_remember_cookies')) {
-                clear_remember_cookies();
-            }
-            flash('This testing desk has ended. Contact your sales agent or Vellisys.', 'err');
-            redirect('login.php');
-        }
-        if ($co && function_exists('company_fee_expired') && company_fee_expired($co)) {
-            if (function_exists('sales_demo_active') && sales_demo_active() && function_exists('sales_demo_leave')) {
-                sales_demo_leave();
-                flash('Account expired. Please pay some money to login.', 'err');
-                redirect(function_exists('sales_home') ? sales_home() : 'sales_home.php');
-            }
-            unset($_SESSION['user_id'], $_SESSION['company_id'], $_SESSION['role'], $_SESSION['acting_company_id']);
-            if (function_exists('clear_remember_cookies')) {
-                clear_remember_cookies();
-            }
-            flash('Account expired. Please pay some money to login.', 'err');
-            redirect('login.php');
         }
     }
     return $user;
@@ -457,14 +442,7 @@ function attempt_login(string $email, string $password): bool
             login_fail_reason('This company desk is suspended. Contact Vellisys.');
             return false;
         }
-        if ($co && function_exists('company_testing_expired') && company_testing_expired($co)) {
-            login_fail_reason('This testing desk has ended. Ask your sales contact or Vellisys to extend or onboard.');
-            return false;
-        }
-        if ($co && function_exists('company_fee_expired') && company_fee_expired($co)) {
-            login_fail_reason('Account expired. Please pay some money to login.');
-            return false;
-        }
+        // Expired desks may still sign in - the subscribe / 2-day gate appears after login.
     }
     $_SESSION['user_id'] = (int) $user['id'];
     $_SESSION['company_id'] = $cid;

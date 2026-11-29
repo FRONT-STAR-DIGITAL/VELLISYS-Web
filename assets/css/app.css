@@ -2005,6 +2005,13 @@ table.grid tr.is-muted td { color: var(--muted); }
   justify-content: center;
   padding: 16px 16px calc(28px + var(--app-tabbar-h, 0px));
 }
+.expired-pop {
+  z-index: 260;
+  background: rgba(8, 20, 58, .72);
+}
+.expired-pop .welcome-kicker { color: #b42318; }
+.expired-pop .welcome-pop-card h2 { color: #7a1f1a; }
+.expired-pop .welcome-actions a.btn { text-decoration: none; justify-content: center; }
 .welcome-pop-card {
   background: #fff;
   border: 1px solid #08143A;
