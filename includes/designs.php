@@ -2264,7 +2264,7 @@ function render_sheet_trade(array $d): void
         ? document_prepared_by_name($doc)
         : trim((string) (current_user()['name'] ?? ''));
     $items = $doc['items'] ?? [];
-    $minRows = max(8, count($items));
+    $minRows = max(in_array($kind, ['receipt', 'return_note'], true) ? 5 : 7, count($items));
     $rows = $items;
     while (count($rows) < $minRows) {
         $rows[] = null;

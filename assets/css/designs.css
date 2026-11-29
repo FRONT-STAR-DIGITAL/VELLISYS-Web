@@ -1879,7 +1879,7 @@ body.print-thermal[data-thermal-mm="80"] .thermal-head .d-logo.xs {
 .sheet-trade .trade-lines th,
 .sheet-trade .trade-lines td {
   border: 1px solid #333;
-  padding: 6px 8px;
+  padding: 5px 6px;
   vertical-align: top;
   font-size: 12px;
   line-height: 1.3;
@@ -1989,6 +1989,21 @@ body.print-thermal[data-thermal-mm="80"] .thermal-head .d-logo.xs {
   max-width: 70%;
 }
 .sheet-trade .trade-prepared > span { flex: 0 0 auto; white-space: nowrap; }
+
+/* Keep receipt footer block with the main table on A5 where possible. */
+.sheet-trade .trade-sign,
+.sheet-trade .trade-payrow,
+.sheet-trade .trade-words,
+.sheet-trade .trade-notes,
+.sheet-trade .doc-authenticity {
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+.sheet-trade .doc-authenticity {
+  margin-top: 10px;
+  padding: 4px 6px;
+}
+
 .sheet-trade .trade-dotline {
   flex: 1 1 auto;
   border-bottom: 1px dotted #555;
