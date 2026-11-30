@@ -383,9 +383,9 @@ $lessons = [
         'alt' => 'Settings People with Desk, Sales and document access ticks',
         'lead' => 'Vellisys Start allows up to 2 users, Business up to 3, Pro up to 4. Vellisys sets how many this desk actually gets. Only the admin adds people.',
         'points' => [
-            'Settings, People. Add a name, title, email, access and a temporary password. Edit, suspend or delete a login. Tick pages plus editing, deleting and backdating documents.',
-            'Books sees documents, clients, debtors, creditors and email. Sales sees quotations, invoices, receipts, clients and email. Neither opens Reports or Settings.',
-            'Reset a password from the same list. People change their own password with Change my password on that page.',
+            'Settings, People. Add a name, title, email, access and a temporary password. Edit, suspend or delete a login.',
+            'Books sees documents, clients, debtors and creditors. Sales sees quotations, invoices, receipts and clients. Neither opens Reports or Settings.',
+            'Open Edit to change password, branch, access and pages. People can also change their own password with Change my password.',
         ],
     ],
     [
@@ -394,7 +394,7 @@ $lessons = [
         'title' => 'Password',
         'file' => 'password.png',
         'alt' => 'Password page to change the signed-in login',
-        'lead' => 'Anyone on the desk can change their own password. The company admin can also reset passwords under Settings, People.',
+        'lead' => 'Anyone on the desk can change their own password. The company admin can also set a new password under Settings, People → Edit.',
         'points' => [
             'Open Change my password from Settings, People. Enter the current password, then the new one twice. At least 8 characters.',
             'This is your login, not the company sending mailbox. Outgoing mail still leaves as the company.',

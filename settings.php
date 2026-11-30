@@ -535,7 +535,7 @@ layout_start('Settings', $user);
 
     <section class="card settings-card" id="people">
       <h2><?= icon('user') ?>People</h2>
-      <p class="lede">This desk has <?= (int) $used ?> of <?= (int) $seats ?> login<?= $seats === 1 ? '' : 's' ?>. Vellisys sets the number. <?= h(company_plan_label()) ?> allows up to <?= (int) plan_user_limit_max($deskCompany ?: null) ?> users. Only the company admin sees profit, net profit, reports, settings, branches and activities. Assign Desk or Sales, then tick the pages that user may open. You can edit, suspend or delete a login. Online means active in the last <?= (int) (function_exists('platform_online_window_minutes') ? platform_online_window_minutes() : 5) ?> minutes.</p>
+      <p class="lede">This desk has <?= (int) $used ?> of <?= (int) $seats ?> login<?= $seats === 1 ? '' : 's' ?>. Vellisys sets the number. <?= h(company_plan_label()) ?> allows up to <?= (int) plan_user_limit_max($deskCompany ?: null) ?> users. Only the company admin sees profit, net profit, reports, settings, branches and activities. Use Edit to change password, branch, access and pages. You can also suspend or delete a login. Online means active in the last <?= (int) (function_exists('platform_online_window_minutes') ? platform_online_window_minutes() : 5) ?> minutes.</p>
       <?php if ($editMember): ?>
         <?php
           $eAccess = ((string) ($editMember['access'] ?? 'books')) === 'sales' ? 'sales' : 'books';
@@ -628,17 +628,7 @@ layout_start('Settings', $user);
                 </td>
                 <td><?= (($m['status'] ?? 'live') === 'suspended') ? 'Suspended' : 'Live' ?></td>
                 <?php if (company_branches_enabled()): ?>
-                  <td>
-                    <form method="post" class="people-reset">
-                      <?= csrf_field() ?>
-                      <input type="hidden" name="action" value="assign_branch">
-                      <input type="hidden" name="user_id" value="<?= (int) $m['id'] ?>">
-                      <select name="user_branch" aria-label="Branch for <?= h($m['name']) ?>">
-                        <?php render_branch_options((int) ($m['branch_id'] ?? 0)); ?>
-                      </select>
-                      <button class="btn ghost sm" type="submit">Save</button>
-                    </form>
-                  </td>
+                  <td><?= h(function_exists('company_branch_label') ? company_branch_label((int) ($m['branch_id'] ?? 0)) : 'Head office') ?></td>
                 <?php endif; ?>
                 <td class="row-actions">
                   <div class="actions people-user-actions">
@@ -665,42 +655,8 @@ layout_start('Settings', $user);
                       <button class="btn danger sm" type="submit">Delete</button>
                     </form>
                   </div>
-                  <form method="post" class="people-reset">
-                    <?= csrf_field() ?>
-                    <input type="hidden" name="action" value="reset_password">
-                    <input type="hidden" name="user_id" value="<?= (int) $m['id'] ?>">
-                    <input name="new_password" type="password" minlength="8" required placeholder="New password" autocomplete="new-password" aria-label="New password for <?= h($m['name']) ?>">
-                    <button class="btn ghost sm" type="submit">Reset</button>
-                  </form>
                 </td>
               </tr>
-              <?php if (($m['role'] ?? '') !== 'admin'): ?>
-              <?php
-                $mAccess = ((string) ($m['access'] ?? 'books')) === 'sales' ? 'sales' : 'books';
-                $mFeat = parse_user_features($m['features'] ?? '', $mAccess);
-              ?>
-              <tr class="people-access-row">
-                <td colspan="<?= company_branches_enabled() ? 8 : 7 ?>">
-                  <form method="post" class="people-access">
-                    <?= csrf_field() ?>
-                    <input type="hidden" name="action" value="save_user_access">
-                    <input type="hidden" name="user_id" value="<?= (int) $m['id'] ?>">
-                    <div class="people-access-head">
-                      <label>
-                        <span>Access</span>
-                        <select name="user_access" data-access-select>
-                          <?php foreach (desk_staff_access_levels() as $key => $info): ?>
-                            <option value="<?= h($key) ?>" <?= $mAccess === $key ? 'selected' : '' ?>><?= h($info['label']) ?></option>
-                          <?php endforeach; ?>
-                        </select>
-                      </label>
-                      <button class="btn sm" type="submit">Save access</button>
-                    </div>
-                    <?php render_desk_feature_checks($mFeat); ?>
-                  </form>
-                </td>
-              </tr>
-              <?php endif; ?>
             <?php endforeach; ?>
           </tbody>
         </table>
