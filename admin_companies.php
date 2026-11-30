@@ -150,7 +150,7 @@ layout_admin_start('Companies', $user);
 <div class="page-head">
   <div>
     <h1><?= icon('building') ?>Companies</h1>
-    <p class="lede">Who is online, who signed in last, how heavily they use the desk, and when their term renews. Amount paid activates time in proportion to the fee.</p>
+    <p class="lede">Online status, use, renewals, and fee-activated time.</p>
   </div>
   <a class="btn" href="<?= h(url('admin_company_new.php')) ?>"><?= icon('plus') ?>New company</a>
 </div>
@@ -161,8 +161,8 @@ layout_admin_start('Companies', $user);
 <div class="card" id="expiring" style="margin-bottom:20px">
   <div class="company-table-head">
     <div>
-      <h2 style="margin:0"><?= icon('alert', 18) ?>Renewing within a month</h2>
-      <p class="lede" style="margin:6px 0 0">Accounts with less than 31 days left - chase balance or renew before access ends.</p>
+      <h2><?= icon('alert', 14) ?>Renewing within a month</h2>
+      <p class="table-head-meta">Under 31 days left - chase balance or renew.</p>
     </div>
   </div>
   <?php if ($expiringSoon): ?>
@@ -210,7 +210,9 @@ layout_admin_start('Companies', $user);
     <p class="empty">No live desks renewing within a month right now.</p>
   <?php endif; ?>
   <?php if ($expiredPaid): ?>
-    <h3 style="margin:18px 0 8px">Expired - still on the books</h3>
+    <div class="company-table-head" style="border-top:1px solid var(--line)">
+      <div><h2>Expired - still on the books</h2></div>
+    </div>
     <div class="table-scroll">
     <table class="grid">
       <thead>
@@ -252,7 +254,9 @@ layout_admin_start('Companies', $user);
 
 <div class="card" id="live">
   <div class="company-table-head">
-    <h2 style="margin:0">Live and onboarding</h2>
+    <div>
+      <h2>Live and onboarding</h2>
+    </div>
     <?php if ($companies): ?>
       <label class="company-table-search">
         <span class="sr-only">Search live companies</span>
@@ -327,13 +331,13 @@ layout_admin_start('Companies', $user);
 <div class="card" id="testing" style="margin-top:20px">
   <div class="company-table-head">
     <div>
-      <h2 style="margin:0">Testing mode</h2>
-      <p class="lede" style="margin:6px 0 0">Trial desks. Default 1 month (<?= (int) sales_testing_default_days() ?> days).</p>
+      <h2>Testing mode</h2>
+      <p class="table-head-meta">Trial desks · default <?= (int) sales_testing_default_days() ?> days.</p>
     </div>
     <?php if ($testing): ?>
       <label class="company-table-search">
         <span class="sr-only">Search testing companies</span>
-        <input type="search" data-table-filter="testing-companies" placeholder="Search testing companies..." autocomplete="off">
+        <input type="search" data-table-filter="testing-companies" placeholder="Search testing..." autocomplete="off">
       </label>
     <?php endif; ?>
   </div>
