@@ -307,7 +307,6 @@ function layout_start(string $title, array $user, array $opts = []): void
             (!function_exists('company_has_module') || company_has_module('credit'))
                 ? ['creditors.php', 'Creditors', 'bank']
                 : null,
-            ['desk_mail.php', 'Email', 'send'],
         ]))],
         ['label' => 'Ops', 'items' => $ops],
         ['label' => 'Insights', 'items' => $insights],
@@ -901,7 +900,6 @@ function layout_end(string $extra = ''): void
   <?php if ($showStock): ?><a href="<?= h(url('stock.php')) ?>"><?= icon('package') ?>Stock</a><?php endif; ?>
   <?php endif; ?>
   <p>Workspace</p>
-  <a href="<?= h(url('desk_mail.php')) ?>"><?= icon('send') ?>Email</a>
   <a href="<?= h(url('client_edit.php')) ?>"><?= icon('clients') ?>Client</a>
 </div>
 <?php render_desk_calculator(); ?>

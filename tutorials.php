@@ -327,12 +327,12 @@ $lessons = [
         'icon' => 'share',
         'title' => 'Share, print and WhatsApp',
         'file' => 'share.png',
-        'alt' => 'Document actions including print, share, email and WhatsApp',
-        'lead' => 'Every sheet can leave the desk without a PDF attachment hunt. Print it, email it, or send the link on WhatsApp.',
+        'alt' => 'Document actions including print and WhatsApp',
+        'lead' => 'Every sheet can leave the desk without a PDF attachment hunt. Print it, or send the link on WhatsApp.',
         'points' => [
-            'Open any quotation, invoice, receipt or letter. Print opens the sheet. Share offers WhatsApp and Email.',
+            'Open any quotation, invoice, receipt or letter. Print opens the sheet. WhatsApp opens a chat with the client’s number.',
             'The share link is the branded page the client sees. They can print from there. No login required. On a phone the sheet is still the A4 page, scaled to the screen.',
-            'WhatsApp opens with the document link already in the message. Email sends the sheet from the company mailbox.',
+            'WhatsApp opens with the document link already in the message.',
         ],
     ],
     [

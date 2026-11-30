@@ -4232,7 +4232,7 @@ function render_remind_button(array $doc, bool $labeled = true): void
     }
     $cls = $labeled ? 'btn ghost sm' : 'btn ghost sm icon-only';
     ?>
-      <a class="<?= h($cls) ?>" href="<?= h($href) ?>" title="Remind" aria-label="Remind"><?= icon('send', 15) ?><?php if ($labeled): ?> Remind<?php endif; ?></a>
+      <a class="<?= h($cls) ?>" href="<?= h($href) ?>" title="Remind on WhatsApp" aria-label="Remind on WhatsApp"><?= icon('whatsapp', 15) ?><?php if ($labeled): ?> Remind<?php endif; ?></a>
     <?php
 }
 
@@ -4265,32 +4265,14 @@ function render_doc_actions(array $doc, bool $labeled = false, bool $includeRemi
       <?php endif; ?>
       <a class="<?= $cls ?>" href="<?= h(url('document_view.php?id=' . $id . '&print=1')) ?>" title="Print" aria-label="Print"><?= icon('printer', 15) ?><?php if ($labeled): ?> Print<?php endif; ?></a>
       <?php if (!$void): ?>
-        <details class="share-pop">
-          <summary class="<?= $cls ?>" title="Share" aria-label="Share"><?= icon('share', 15) ?><?php if ($labeled): ?> Share<?php endif; ?></summary>
-          <div class="share-pop-panel" role="menu">
-            <p class="share-pop-head">Share this sheet</p>
-            <a
-              class="share-pop-item is-wa"
-              href="<?= h(document_whatsapp_url($doc)) ?>"
-              target="_blank"
-              rel="noopener"
-              role="menuitem"
-            >
-              <span class="share-pop-ico" aria-hidden="true"><?= icon('whatsapp', 18) ?></span>
-              <span class="share-pop-copy">
-                <strong>WhatsApp</strong>
-                <small>Opens a chat with the client’s number</small>
-              </span>
-            </a>
-            <a class="share-pop-item is-mail" href="<?= h(url('document_email.php?id=' . $id)) ?>" role="menuitem">
-              <span class="share-pop-ico" aria-hidden="true"><?= icon('letter', 18) ?></span>
-              <span class="share-pop-copy">
-                <strong>Email</strong>
-                <small>Send from the company mailbox</small>
-              </span>
-            </a>
-          </div>
-        </details>
+        <a
+          class="<?= $cls ?>"
+          href="<?= h(document_whatsapp_url($doc)) ?>"
+          target="_blank"
+          rel="noopener"
+          title="Share on WhatsApp"
+          aria-label="Share on WhatsApp"
+        ><?= icon('whatsapp', 15) ?><?php if ($labeled): ?> WhatsApp<?php endif; ?></a>
         <?php if ($doc['kind'] === 'quotation'): ?>
           <form method="post" action="<?= h(url('document_action.php')) ?>">
             <?= csrf_field() ?>
@@ -4312,7 +4294,7 @@ function render_doc_actions(array $doc, bool $labeled = false, bool $includeRemi
           <?php else: ?>
             <a class="<?= $pri ?>" href="<?= h(url('document_action.php?pay=' . $id)) ?>" title="Make payment" aria-label="Make payment"><?= icon('bank', 15) ?></a>
           <?php endif; ?>
-          <a class="<?= $cls ?>" href="<?= h(url('desk_mail.php?type=creditor&id=' . $id)) ?>" title="Message supplier" aria-label="Message supplier"><?= icon('letter', 15) ?><?php if ($labeled): ?> Message<?php endif; ?></a>
+          <a class="<?= $cls ?>" href="<?= h(url('desk_mail.php?type=creditor&id=' . $id)) ?>" title="WhatsApp supplier" aria-label="WhatsApp supplier"><?= icon('whatsapp', 15) ?><?php if ($labeled): ?> WhatsApp<?php endif; ?></a>
         <?php endif; ?>
         <?php if (user_can_delete_documents()): ?>
         <form method="post" action="<?= h(url('document_action.php')) ?>" onsubmit="return confirm('Delete this document? It will move to Void and drop out of totals.');">

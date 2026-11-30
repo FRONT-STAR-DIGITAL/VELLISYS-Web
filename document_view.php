@@ -10,7 +10,6 @@ if (!$doc) {
     redirect('dashboard.php');
 }
 $print = isset($_GET['print']);
-$emails = db_all('SELECT * FROM emails WHERE document_id = ? ORDER BY id DESC LIMIT 8', 'i', [$id]);
 
 if ($print) {
     // Thermal and iOS print the HTML slip. Chrome PDF is A4 and often blank on phones.
@@ -70,22 +69,4 @@ $pdfName = document_download_filename($doc);
   </div>
 </div>
 
-<?php if ($emails): ?>
-  <div class="card" style="margin-top:20px">
-    <div class="card-head"><h2><?= icon('send', 16) ?>Emails sent</h2></div>
-    <table class="grid">
-      <thead><tr><th>When</th><th>To</th><th>Subject</th><th>Status</th></tr></thead>
-      <tbody>
-        <?php foreach ($emails as $em): ?>
-          <tr>
-            <td><?= h($em['created_at']) ?></td>
-            <td><?= h($em['to_email']) ?></td>
-            <td><?= h($em['subject']) ?></td>
-            <td><span class="pill"><?= h($em['status']) ?></span></td>
-          </tr>
-        <?php endforeach; ?>
-      </tbody>
-    </table>
-  </div>
-<?php endif; ?>
 <?php layout_end(); ?>
