@@ -7481,15 +7481,18 @@ function platform_notifications(int $limit = 12): array
                 $id = (int) ($a['id'] ?? 0);
                 $urgent = ((string) ($a['urgency'] ?? '')) === 'urgent';
                 $kind = (string) ($a['kind'] ?? 'alert');
-                $href = trim((string) ($a['href'] ?? ''));
-                if ($href === '') {
-                    $href = $kind === 'password_reset' ? url('admin_companies.php') : url('admin_passwords.php');
-                } elseif (!str_starts_with($href, 'http') && !str_starts_with($href, '/')) {
-                    $href = url(ltrim($href, '/'));
-                } elseif (str_starts_with($href, 'http') && $kind === 'password_reset'
-                    && preg_match('/admin_company\.php\?id=(\d+)/', $href, $m)) {
-                    // Prefer same-host company page so Open never leaves the admin desk.
-                    $href = url('admin_company.php?id=' . (int) $m[1]);
+                if ($kind === 'password_reset' && function_exists('platform_alert_company_href')) {
+                    $href = platform_alert_company_href($a);
+                } else {
+                    $href = trim((string) ($a['href'] ?? ''));
+                    if ($href === '') {
+                        $href = url('admin_passwords.php');
+                    } elseif (!str_starts_with($href, 'http') && !str_starts_with($href, '/')) {
+                        $href = url(ltrim($href, '/'));
+                    } elseif (str_starts_with($href, 'http')
+                        && preg_match('/admin_company\.php\?id=(\d+)/', $href, $m)) {
+                        $href = url('admin_company.php?id=' . (int) $m[1]);
+                    }
                 }
                 $openLabel = $kind === 'password_reset' ? 'Open company' : 'Open';
                 if (!$push([

@@ -565,10 +565,12 @@ function notify_password_reset_request(string $email): array
         $company = 'Vellisys platform';
         $cid = 0;
     }
-    // In-app relative path so Super Admin Open lands on this host's company page.
+    // Always prefer the company desk page when we know the company id.
     $deskPath = $cid > 0 ? ('admin_company.php?id=' . $cid) : 'admin_companies.php';
     $deskLink = function_exists('absolute_url') ? absolute_url($deskPath) : url($deskPath);
-    $deskHref = url($deskPath);
+    $deskHref = $cid > 0
+        ? url('admin_company.php?id=' . $cid)
+        : url('admin_companies.php');
     $personLabel = $who !== '' ? $who : $email;
     $matchLine = $found
         ? h($personLabel) . ' · ' . h($role !== '' ? $role : 'desk')
@@ -621,7 +623,8 @@ function notify_password_reset_request(string $email): array
             $alertMeta,
             $deskHref,
             $email,
-            'urgent'
+            'urgent',
+            $cid
         );
     }
     if (function_exists('push_notify_item')) {

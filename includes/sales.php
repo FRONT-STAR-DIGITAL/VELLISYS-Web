@@ -4023,17 +4023,83 @@ function sales_demo_return_home(): string
     return 'dashboard.php';
 }
 
-function platform_alert_add(string $kind, string $title, string $meta = '', string $href = '', string $email = '', string $urgency = 'normal'): void
-{
+function platform_alert_add(
+    string $kind,
+    string $title,
+    string $meta = '',
+    string $href = '',
+    string $email = '',
+    string $urgency = 'normal',
+    int $companyId = 0
+): void {
+    if (function_exists('folio_ensure_platform_alert_company')) {
+        folio_ensure_platform_alert_company(db());
+    }
+    $kind = mb_substr($kind, 0, 40);
+    $title = mb_substr($title, 0, 190);
+    $meta = mb_substr($meta, 0, 255);
+    $href = mb_substr($href, 0, 255);
+    $email = mb_substr(strtolower(trim($email)), 0, 190);
+    $urgency = mb_substr($urgency, 0, 20);
+    $companyId = max(0, $companyId);
     try {
+        if (function_exists('db_has_column') && db_has_column(db(), 'platform_alerts', 'company_id')) {
+            db_exec(
+                'INSERT INTO platform_alerts (kind, urgency, title, meta, href, ref_email, company_id) VALUES (?,?,?,?,?,?,?)',
+                'ssssssi',
+                [$kind, $urgency, $title, $meta, $href, $email, $companyId > 0 ? $companyId : 0]
+            );
+            return;
+        }
         db_exec(
             'INSERT INTO platform_alerts (kind, urgency, title, meta, href, ref_email) VALUES (?,?,?,?,?,?)',
             'ssssss',
-            [$kind, $urgency, mb_substr($title, 0, 190), mb_substr($meta, 0, 255), mb_substr($href, 0, 255), mb_substr(strtolower($email), 0, 190)]
+            [$kind, $urgency, $title, $meta, $href, $email]
         );
     } catch (Throwable $e) {
         // ignore if migrate not yet applied
     }
+}
+
+/** Resolve a company desk URL for a platform alert (password reset, etc.). */
+function platform_alert_company_href(array $alert): string
+{
+    $cid = (int) ($alert['company_id'] ?? 0);
+    if ($cid < 1) {
+        $href = trim((string) ($alert['href'] ?? ''));
+        if ($href !== '' && preg_match('/admin_company\.php\?id=(\d+)/', $href, $m)) {
+            $cid = (int) $m[1];
+        }
+    }
+    if ($cid < 1) {
+        $email = strtolower(trim((string) ($alert['ref_email'] ?? '')));
+        if ($email !== '' && filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            try {
+                $row = db_one(
+                    "SELECT company_id FROM users
+                     WHERE email = ? AND company_id IS NOT NULL AND company_id > 0
+                     ORDER BY role = 'admin' DESC, id ASC LIMIT 1",
+                    's',
+                    [$email]
+                );
+                $cid = (int) ($row['company_id'] ?? 0);
+            } catch (Throwable $e) {
+                $cid = 0;
+            }
+        }
+    }
+    if ($cid > 0) {
+        // Confirm the company still exists so Open never bounces to the list.
+        try {
+            $co = db_one('SELECT id FROM companies WHERE id = ?', 'i', [$cid]);
+            if ($co) {
+                return url('admin_company.php?id=' . $cid);
+            }
+        } catch (Throwable $e) {
+            return url('admin_company.php?id=' . $cid);
+        }
+    }
+    return url('admin_companies.php');
 }
 
 function platform_alerts_unread(int $limit = 20): array

@@ -56,7 +56,34 @@ function db_has_column(mysqli $db, string $table, string $column, bool $refresh 
 /** Bump when folio_ensure_* / migrate paths change so one request re-runs schema ensures after deploy. */
 function folio_schema_stamp(): string
 {
-    return '87';
+    return '88';
+}
+
+/** Company id on platform alerts so password-reset Open lands on that desk. */
+function folio_ensure_platform_alert_company(mysqli $db): void
+{
+    static $ready = false;
+    if ($ready) {
+        return;
+    }
+    $ready = true;
+    @$db->query("CREATE TABLE IF NOT EXISTS platform_alerts (
+      id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+      kind VARCHAR(40) NOT NULL DEFAULT 'alert',
+      urgency VARCHAR(20) NOT NULL DEFAULT 'normal',
+      title VARCHAR(190) NOT NULL DEFAULT '',
+      meta VARCHAR(255) NOT NULL DEFAULT '',
+      href VARCHAR(255) NOT NULL DEFAULT '',
+      ref_email VARCHAR(190) NOT NULL DEFAULT '',
+      company_id INT UNSIGNED NULL,
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      KEY kind_created (kind, created_at),
+      KEY urgency_created (urgency, created_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    if (!db_has_column($db, 'platform_alerts', 'company_id')) {
+        @$db->query('ALTER TABLE platform_alerts ADD COLUMN company_id INT UNSIGNED NULL');
+        db_has_column($db, 'platform_alerts', 'company_id', true);
+    }
 }
 
 /** One-time client 2-day expiry grace request (subscribe gate). */
@@ -1870,6 +1897,7 @@ function folio_migrate(mysqli $db): void
     folio_ensure_fee_proportional_expiry($db);
     folio_ensure_expiry_grace($db);
     folio_ensure_renewal_orders($db);
+    folio_ensure_platform_alert_company($db);
 
     $tables = $db->query("SHOW TABLES LIKE 'users'");
     if (!$tables || $tables->num_rows === 0) {
