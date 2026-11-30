@@ -7118,15 +7118,26 @@ function platform_notifications(int $limit = 12): array
                 $id = (int) ($a['id'] ?? 0);
                 $urgent = ((string) ($a['urgency'] ?? '')) === 'urgent';
                 $kind = (string) ($a['kind'] ?? 'alert');
+                $href = trim((string) ($a['href'] ?? ''));
+                if ($href === '') {
+                    $href = $kind === 'password_reset' ? url('admin_companies.php') : url('admin_passwords.php');
+                } elseif (!str_starts_with($href, 'http') && !str_starts_with($href, '/')) {
+                    $href = url(ltrim($href, '/'));
+                } elseif (str_starts_with($href, 'http') && $kind === 'password_reset'
+                    && preg_match('/admin_company\.php\?id=(\d+)/', $href, $m)) {
+                    // Prefer same-host company page so Open never leaves the admin desk.
+                    $href = url('admin_company.php?id=' . (int) $m[1]);
+                }
+                $openLabel = $kind === 'password_reset' ? 'Open company' : 'Open';
                 if (!$push([
                     'type' => $kind,
                     'key' => 'alert:' . $id,
                     'title' => ($urgent ? 'Urgent · ' : '') . (string) ($a['title'] ?? 'Alert'),
                     'meta' => (string) ($a['meta'] ?? ''),
-                    'href' => (string) (($a['href'] ?? '') !== '' ? $a['href'] : url('admin_passwords.php')),
+                    'href' => $href,
                     'tone' => $urgent ? 'urgent' : 'info',
                     'actions' => [
-                        ['label' => 'Open', 'href' => (string) (($a['href'] ?? '') !== '' ? $a['href'] : url('admin_passwords.php')), 'class' => 'btn ghost sm'],
+                        ['label' => $openLabel, 'href' => $href, 'class' => 'btn ghost sm'],
                     ],
                 ])) {
                     return $out;

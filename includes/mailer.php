@@ -527,72 +527,116 @@ function notify_password_reset_request(string $email): array
     $found = null;
     try {
         $found = db_one(
-            'SELECT u.id, u.name, u.email, u.role, u.company_id, c.name AS company_name, c.status AS company_status
+            'SELECT u.id, u.name, u.email, u.role, u.company_id,
+                    c.name AS company_name, c.status AS company_status,
+                    b.phone AS brand_phone, b.email AS brand_email
              FROM users u
              LEFT JOIN companies c ON c.id = u.company_id
+             LEFT JOIN branding b ON b.company_id = u.company_id
              WHERE u.email = ?',
             's',
             [$email]
         );
     } catch (Throwable $e) {
-        $found = null;
+        // Older installs may lack branding join columns mid-migrate.
+        try {
+            $found = db_one(
+                'SELECT u.id, u.name, u.email, u.role, u.company_id, c.name AS company_name, c.status AS company_status
+                 FROM users u
+                 LEFT JOIN companies c ON c.id = u.company_id
+                 WHERE u.email = ?',
+                's',
+                [$email]
+            );
+        } catch (Throwable $e2) {
+            $found = null;
+        }
     }
 
     $uid = $found ? (int) $found['id'] : 0;
     $cid = $found ? (int) ($found['company_id'] ?? 0) : 0;
     $role = $found ? (string) ($found['role'] ?? '') : '';
-    $who = $found ? (string) ($found['name'] ?? '') : '';
+    $who = $found ? trim((string) ($found['name'] ?? '')) : '';
     $company = $found ? trim((string) ($found['company_name'] ?? '')) : '';
     $status = $found ? trim((string) ($found['company_status'] ?? '')) : '';
+    $phone = $found ? trim((string) ($found['brand_phone'] ?? '')) : '';
+    $brandEmail = $found ? trim((string) ($found['brand_email'] ?? '')) : '';
     if ($found && $role === 'platform') {
         $company = 'Vellisys platform';
+        $cid = 0;
     }
-    $deskLink = $cid > 0 ? absolute_url('admin_company.php?id=' . $cid) : absolute_url('admin_companies.php');
+    // In-app relative path so Super Admin Open lands on this host's company page.
+    $deskPath = $cid > 0 ? ('admin_company.php?id=' . $cid) : 'admin_companies.php';
+    $deskLink = function_exists('absolute_url') ? absolute_url($deskPath) : url($deskPath);
+    $deskHref = url($deskPath);
+    $personLabel = $who !== '' ? $who : $email;
     $matchLine = $found
-        ? h($who !== '' ? $who : $email) . ' · ' . h($role !== '' ? $role : 'desk')
+        ? h($personLabel) . ' · ' . h($role !== '' ? $role : 'desk')
         : 'No matching desk login';
     $companyLine = $company !== ''
         ? h($company) . ($status !== '' ? ' · ' . h($status) : '')
         : ($found ? 'No company on this login' : 'Unknown');
+    $alertTitle = $company !== ''
+        ? ('Password reset · ' . $company)
+        : ('Password reset · ' . $email);
+    $metaBits = [];
+    if ($who !== '') {
+        $metaBits[] = $who;
+    }
+    $metaBits[] = $email;
+    if ($phone !== '') {
+        $metaBits[] = $phone;
+    } elseif ($brandEmail !== '' && strcasecmp($brandEmail, $email) !== 0) {
+        $metaBits[] = $brandEmail;
+    }
+    if ($company === '' && $found) {
+        $metaBits[] = 'No company linked';
+    }
+    $alertMeta = $found ? implode(' · ', $metaBits) : 'No matching login';
 
     $html = vellisys_email_wrap(
         '<p style="margin:0 0 14px">A client asked Vellisys to reset a desk password. Please help them today.</p>'
-        . '<p style="margin:0 0 8px"><strong>Personal email:</strong> ' . h($email) . '</p>'
-        . '<p style="margin:0 0 8px"><strong>Desk user:</strong> ' . $matchLine . '</p>'
         . '<p style="margin:0 0 8px"><strong>Company:</strong> ' . $companyLine . '</p>'
-        . '<p style="margin:16px 0 0">Reset the password on the company page (People), then send it to this mailbox. Do not post the new password in a public place.</p>'
+        . '<p style="margin:0 0 8px"><strong>Desk user:</strong> ' . $matchLine . '</p>'
+        . '<p style="margin:0 0 8px"><strong>Personal email:</strong> ' . h($email) . '</p>'
+        . ($phone !== '' ? '<p style="margin:0 0 8px"><strong>Company phone:</strong> ' . h($phone) . '</p>' : '')
+        . ($brandEmail !== '' ? '<p style="margin:0 0 8px"><strong>Company email:</strong> ' . h($brandEmail) . '</p>' : '')
+        . '<p style="margin:16px 0 0">Open the company, reset the password under People, then call or write them. Do not post the new password in a public place.</p>'
         . '<p style="margin:16px 0 0"><a href="' . h($deskLink) . '" style="color:#1E4EFF">Open the company</a></p>',
         'Password reset'
     );
     $text = "A client asked Vellisys to reset a desk password.\n\n"
+        . 'Company: ' . strip_tags($companyLine) . "\n"
+        . 'Desk user: ' . ($found ? ($personLabel . ' (' . $role . ')') : 'no matching desk login') . "\n"
         . "Personal email: {$email}\n"
-        . 'Desk user: ' . ($found ? (($who !== '' ? $who : $email) . ' (' . $role . ')') : 'no matching desk login') . "\n"
-        . 'Company: ' . strip_tags($companyLine) . "\n\n"
-        . "Reset the password on the desk, then send it to this mailbox.\n"
+        . ($phone !== '' ? "Company phone: {$phone}\n" : '')
+        . ($brandEmail !== '' ? "Company email: {$brandEmail}\n" : '')
+        . "\nOpen the company, reset the password, then contact them.\n"
         . $deskLink;
 
     if (function_exists('platform_alert_add')) {
         platform_alert_add(
             'password_reset',
-            'Password reset · ' . $email,
-            ($found ? (($who !== '' ? $who : $email) . ($company !== '' ? ' · ' . $company : '')) : 'No matching login'),
-            $deskLink,
+            $alertTitle,
+            $alertMeta,
+            $deskHref,
             $email,
             'urgent'
         );
     }
     if (function_exists('push_notify_item')) {
         push_notify_item([
-            'title' => 'Password reset · ' . $email,
-            'meta' => $found
-                ? (($who !== '' ? $who : $email) . ($company !== '' ? ' · ' . $company : ''))
-                : 'No matching login',
-            'href' => $deskLink,
-            'key' => 'password-reset:' . md5($email . '|' . date('Y-m-d-H')),
+            'title' => $alertTitle,
+            'meta' => $alertMeta,
+            'href' => $deskHref,
+            'key' => 'password-reset:' . md5($email . '|' . ($cid > 0 ? (string) $cid : '0') . '|' . date('Y-m-d-H')),
         ], 'platform');
     }
 
-    return notify_platform('Password reset requested - ' . $email, $html, $text, $email, $uid);
+    $mailSubject = $company !== ''
+        ? ('Password reset requested - ' . $company)
+        : ('Password reset requested - ' . $email);
+    return notify_platform($mailSubject, $html, $text, $email, $uid);
 }
 
 function notify_admin_order(array $order, string $event): void
