@@ -7509,6 +7509,17 @@ function platform_notifications(int $limit = 12): array
                     }
                 }
                 $openLabel = $kind === 'password_reset' ? 'Open company' : 'Open';
+                $actions = [
+                    ['label' => $openLabel, 'href' => $href, 'class' => 'btn ghost sm'],
+                ];
+                if ($kind === 'password_reset' && $id > 0) {
+                    $actions[] = [
+                        'label' => 'Reset and send email',
+                        'action' => 'password_reset_send',
+                        'alert_id' => $id,
+                        'class' => 'btn sm',
+                    ];
+                }
                 if (!$push([
                     'type' => $kind,
                     'key' => 'alert:' . $id,
@@ -7516,9 +7527,7 @@ function platform_notifications(int $limit = 12): array
                     'meta' => $meta,
                     'href' => $href,
                     'tone' => $urgent ? 'urgent' : 'info',
-                    'actions' => [
-                        ['label' => $openLabel, 'href' => $href, 'class' => 'btn ghost sm'],
-                    ],
+                    'actions' => $actions,
                 ])) {
                     return $out;
                 }

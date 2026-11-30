@@ -307,6 +307,30 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             redirect('admin_company.php?id=' . $id . '#password-reset');
         }
     }
+    if ($action === 'reset_and_send_password') {
+        $uid = (int) post('user_id');
+        $target = $uid > 0 ? load_desk_user($id, $uid) : null;
+        if (!$target) {
+            $error = 'That desk login was not found.';
+        } elseif (!function_exists('fulfill_password_reset_request')) {
+            $error = 'Reset helper missing.';
+        } else {
+            $done = fulfill_password_reset_request(
+                (string) ($target['email'] ?? ''),
+                $id,
+                (int) ($user['id'] ?? 0)
+            );
+            if (empty($done['ok'])) {
+                $error = (string) ($done['error'] ?? 'Could not reset and email that password.');
+            } else {
+                flash(
+                    'Password reset to ' . (string) ($done['password'] ?? 'Folio2026')
+                    . ' and emailed to ' . (string) ($done['email'] ?? $target['email']) . '.'
+                );
+                redirect('admin_company.php?id=' . $id . '#password-reset');
+            }
+        }
+    }
     if ($action === 'suspend_user' || $action === 'restore_user') {
         $uid = (int) post('user_id');
         $saved = set_desk_user_suspended($id, $uid, $action === 'suspend_user');
@@ -1606,17 +1630,45 @@ $locUgRegion = in_array($locRegion, uganda_regions(), true) ? $locRegion : '';
 <div class="card form-wide" style="margin-top:16px" id="password-reset">
   <div class="card-head"><h2><?= icon('lock', 16) ?>Password reset</h2></div>
   <div style="padding:0 22px 22px">
-    <p class="lede">Set every desk login on this company back to the default password <strong>Folio2026</strong>. Use this when a client asks for a password reset.</p>
+    <p class="lede">Reset a desk login to <strong>Folio2026</strong> and email it to that person, or reset every login on this company.</p>
     <?php if (!$members): ?>
       <p class="empty" style="padding:8px 0 0">No desk logins on this company yet.</p>
     <?php else: ?>
+      <div class="table-scroll" style="margin:0 0 14px">
+        <table class="grid">
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th>Sign-in email</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            <?php foreach ($members as $m): ?>
+              <tr>
+                <td><?= h((string) ($m['name'] ?? '')) ?></td>
+                <td class="mono"><?= h((string) ($m['email'] ?? '')) ?></td>
+                <td class="row-actions">
+                  <form method="post" class="inline-form" onsubmit="return confirm('Reset password for <?= h((string) ($m['email'] ?? '')) ?> to Folio2026 and email it to them?');">
+                    <?= csrf_field() ?>
+                    <input type="hidden" name="id" value="<?= $id ?>">
+                    <input type="hidden" name="action" value="reset_and_send_password">
+                    <input type="hidden" name="user_id" value="<?= (int) ($m['id'] ?? 0) ?>">
+                    <button class="btn sm" type="submit"><?= icon('mail', 14) ?>Reset and send email</button>
+                  </form>
+                </td>
+              </tr>
+            <?php endforeach; ?>
+          </tbody>
+        </table>
+      </div>
       <form method="post">
         <?= csrf_field() ?>
         <input type="hidden" name="id" value="<?= $id ?>">
         <input type="hidden" name="action" value="reset_passwords_default">
-        <p class="hint" style="margin:0 0 10px"><?= count($members) ?> login<?= count($members) === 1 ? '' : 's' ?> will use Folio2026 after reset.</p>
+        <p class="hint" style="margin:0 0 10px">Or reset all <?= count($members) ?> login<?= count($members) === 1 ? '' : 's' ?> to Folio2026 without emailing.</p>
         <div class="actions">
-          <button class="btn" type="submit" onclick="return confirm('Reset all desk passwords on <?= h($company['name']) ?> to Folio2026?');"><?= icon('lock', 16) ?>Reset to Folio2026</button>
+          <button class="btn ghost" type="submit" onclick="return confirm('Reset all desk passwords on <?= h($company['name']) ?> to Folio2026?');"><?= icon('lock', 16) ?>Reset all to Folio2026</button>
         </div>
       </form>
     <?php endif; ?>

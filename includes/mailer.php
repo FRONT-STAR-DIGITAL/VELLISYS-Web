@@ -1017,6 +1017,125 @@ function send_client_first_login_email(array $company, array $user): array
     return send_platform_email($to, 'Welcome to your Vellisys desk', $html, $text, (int) ($user['id'] ?? 0), product_email());
 }
 
+/**
+ * Reset a desk login password and email the new one to that person.
+ *
+ * @return array{ok:bool,error?:string,email?:string,password?:string,company_id?:int,from?:string}
+ */
+function fulfill_password_reset_request(string $email, int $companyId = 0, int $actorId = 0): array
+{
+    $email = strtolower(trim($email));
+    if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        return ['ok' => false, 'error' => 'No valid email on that password request.'];
+    }
+    $password = function_exists('sales_testing_default_password')
+        ? sales_testing_default_password()
+        : 'Folio2026';
+
+    $member = null;
+    try {
+        if ($companyId > 0) {
+            $member = db_one(
+                "SELECT id, name, email, company_id FROM users
+                 WHERE LOWER(TRIM(email)) = ? AND company_id = ?
+                 ORDER BY role = 'admin' DESC, id ASC LIMIT 1",
+                'si',
+                [$email, $companyId]
+            );
+        }
+        if (!$member) {
+            $member = db_one(
+                "SELECT id, name, email, company_id FROM users
+                 WHERE LOWER(TRIM(email)) = ? AND company_id IS NOT NULL AND company_id > 0
+                 ORDER BY role = 'admin' DESC, id ASC LIMIT 1",
+                's',
+                [$email]
+            );
+        }
+    } catch (Throwable $e) {
+        $member = null;
+    }
+    if (!$member) {
+        return ['ok' => false, 'error' => 'No desk login matches ' . $email . '.'];
+    }
+
+    $uid = (int) ($member['id'] ?? 0);
+    $cid = (int) ($member['company_id'] ?? 0);
+    if ($uid < 1 || $cid < 1) {
+        return ['ok' => false, 'error' => 'That login is not linked to a company.'];
+    }
+
+    $reset = reset_desk_user_password($cid, $uid, $password);
+    if (empty($reset['ok'])) {
+        return ['ok' => false, 'error' => (string) ($reset['error'] ?? 'Could not reset that password.')];
+    }
+
+    $company = db_one('SELECT * FROM companies WHERE id = ?', 'i', [$cid]) ?: ['id' => $cid, 'name' => 'your company'];
+    $sent = send_password_reset_credentials_email(
+        $company,
+        array_merge($member, ['email' => (string) ($reset['email'] ?? $email)]),
+        (string) ($reset['password'] ?? $password),
+        $actorId
+    );
+    if (empty($sent['ok'])) {
+        return [
+            'ok' => false,
+            'error' => 'Password set to ' . $password . ' but email failed: ' . (string) ($sent['error'] ?? 'mail error'),
+            'email' => (string) ($reset['email'] ?? $email),
+            'password' => $password,
+            'company_id' => $cid,
+            'from' => (string) ($sent['from'] ?? product_email()),
+        ];
+    }
+
+    return [
+        'ok' => true,
+        'email' => (string) ($reset['email'] ?? $email),
+        'password' => $password,
+        'company_id' => $cid,
+        'from' => (string) ($sent['from'] ?? product_email()),
+    ];
+}
+
+function send_password_reset_credentials_email(array $company, array $member, string $password, int $userId = 0): array
+{
+    $to = strtolower(trim((string) ($member['email'] ?? '')));
+    if (!filter_var($to, FILTER_VALIDATE_EMAIL)) {
+        return ['ok' => false, 'error' => 'No desk email to send the new password to.', 'from' => product_email()];
+    }
+    if ($password === '') {
+        return ['ok' => false, 'error' => 'A temporary password is required.', 'from' => product_email()];
+    }
+    $who = trim((string) ($member['name'] ?? '')) ?: 'the team';
+    $name = (string) ($company['name'] ?? 'your company');
+    $login = absolute_url('login.php?email=' . rawurlencode($to));
+    $phones = implode(' or ', product_phones());
+    $html = vellisys_email_wrap(
+        '<p style="margin:0 0 16px">Dear ' . h($who) . ',</p>'
+        . '<p style="margin:0 0 14px">Your Vellisys password for <strong>' . h($name) . '</strong> was reset after your request.</p>'
+        . '<p style="margin:0 0 8px">Sign in: <a href="' . h($login) . '" style="color:#1E4EFF">' . h(absolute_url('login.php')) . '</a></p>'
+        . '<p style="margin:0 0 8px">Email: <strong>' . h($to) . '</strong></p>'
+        . '<p style="margin:0 0 14px">Temporary password: <strong>' . h($password) . '</strong></p>'
+        . '<p style="margin:0 0 14px">Please change this password after you sign in (Settings → Account). Do not share it.</p>'
+        . '<p style="margin:0">If you need help, write to <a href="mailto:' . h(product_email()) . '" style="color:#1E4EFF">' . h(product_email()) . '</a> or call ' . h($phones) . '.</p>',
+        'Password reset'
+    );
+    $text = "Dear {$who},\n\nYour Vellisys password for {$name} was reset after your request.\n\nSign in: " . absolute_url('login.php') . "\nEmail: {$to}\nTemporary password: {$password}\n\nPlease change this password after you sign in (Settings, then Account). Do not share it.\n\nIf you need help, write to " . product_email() . " or call {$phones}.\n\nKind regards,\nVellisys";
+    $result = send_platform_email($to, 'Your Vellisys password was reset', $html, $text, $userId, product_email());
+    $cid = (int) ($company['id'] ?? 0);
+    notify_platform(
+        'Password reset sent: ' . $name,
+        '<p style="margin:0">A new password for <strong>' . h($name) . '</strong> was emailed to ' . h($to) . ' from ' . h(product_email()) . '.</p>'
+            . ($cid > 0
+                ? '<p style="margin:8px 0 0"><a href="' . h(absolute_url('admin_company.php?id=' . $cid)) . '" style="color:#1E4EFF">Open the company</a></p>'
+                : ''),
+        'Password reset emailed to ' . $to . ' for ' . $name . '.',
+        $to,
+        $userId
+    );
+    return $result;
+}
+
 function send_login_credentials_email(array $company, array $member, string $password, int $userId = 0): array
 {
     $to = strtolower(trim((string) ($member['email'] ?? '')));

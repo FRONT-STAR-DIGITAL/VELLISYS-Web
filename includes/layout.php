@@ -701,6 +701,16 @@ function layout_admin_start(string $title, array $user): void
                         <?php foreach ($n['actions'] as $act): ?>
                           <?php if (!empty($act['href'])): ?>
                             <a class="<?= h($act['class'] ?? 'btn ghost sm') ?>" href="<?= h($act['href']) ?>"><?= h($act['label']) ?></a>
+                          <?php elseif (!empty($act['action'])): ?>
+                            <form method="post" action="<?= h(url('notify_action.php')) ?>">
+                              <?= csrf_field() ?>
+                              <input type="hidden" name="action" value="<?= h((string) $act['action']) ?>">
+                              <input type="hidden" name="key" value="<?= h((string) ($n['key'] ?? '')) ?>">
+                              <?php if (!empty($act['alert_id'])): ?>
+                                <input type="hidden" name="alert_id" value="<?= (int) $act['alert_id'] ?>">
+                              <?php endif; ?>
+                              <button class="<?= h($act['class'] ?? 'btn sm') ?>" type="submit"><?= h((string) ($act['label'] ?? 'Go')) ?></button>
+                            </form>
                           <?php endif; ?>
                         <?php endforeach; ?>
                       </div>
