@@ -533,7 +533,9 @@ function notify_password_reset_request(string $email): array
              FROM users u
              LEFT JOIN companies c ON c.id = u.company_id
              LEFT JOIN branding b ON b.company_id = u.company_id
-             WHERE u.email = ?',
+             WHERE LOWER(TRIM(u.email)) = ?
+             ORDER BY (u.company_id IS NULL OR u.company_id = 0) ASC, u.role = \'admin\' DESC, u.id ASC
+             LIMIT 1',
             's',
             [$email]
         );
@@ -544,7 +546,9 @@ function notify_password_reset_request(string $email): array
                 'SELECT u.id, u.name, u.email, u.role, u.company_id, c.name AS company_name, c.status AS company_status
                  FROM users u
                  LEFT JOIN companies c ON c.id = u.company_id
-                 WHERE u.email = ?',
+                 WHERE LOWER(TRIM(u.email)) = ?
+                 ORDER BY (u.company_id IS NULL OR u.company_id = 0) ASC, u.role = \'admin\' DESC, u.id ASC
+                 LIMIT 1',
                 's',
                 [$email]
             );
@@ -565,6 +569,69 @@ function notify_password_reset_request(string $email): array
         $company = 'Vellisys platform';
         $cid = 0;
     }
+    // Fallbacks when the desk login has no company_id yet.
+    if ($cid < 1 && $email !== '') {
+        try {
+            $byBrand = db_one(
+                'SELECT c.id, c.name, c.status, b.phone, b.email
+                 FROM branding b
+                 INNER JOIN companies c ON c.id = b.company_id
+                 WHERE LOWER(TRIM(b.email)) = ?
+                 ORDER BY c.id DESC LIMIT 1',
+                's',
+                [$email]
+            );
+            if ($byBrand) {
+                $cid = (int) ($byBrand['id'] ?? 0);
+                if ($company === '') {
+                    $company = trim((string) ($byBrand['name'] ?? ''));
+                }
+                if ($status === '') {
+                    $status = trim((string) ($byBrand['status'] ?? ''));
+                }
+                if ($phone === '') {
+                    $phone = trim((string) ($byBrand['phone'] ?? ''));
+                }
+                if ($brandEmail === '') {
+                    $brandEmail = trim((string) ($byBrand['email'] ?? ''));
+                }
+            }
+        } catch (Throwable $e) {
+            // ignore
+        }
+    }
+    if ($cid < 1 && $email !== '') {
+        try {
+            $bySignup = db_one(
+                'SELECT company_id, company FROM signups
+                 WHERE LOWER(TRIM(email)) = ? AND company_id IS NOT NULL AND company_id > 0
+                 ORDER BY id DESC LIMIT 1',
+                's',
+                [$email]
+            );
+            if ($bySignup) {
+                $cid = (int) ($bySignup['company_id'] ?? 0);
+                if ($company === '' && $cid > 0) {
+                    $company = trim((string) ($bySignup['company'] ?? ''));
+                }
+            }
+        } catch (Throwable $e) {
+            // ignore
+        }
+    }
+    if ($cid > 0 && $company === '') {
+        try {
+            $co = db_one('SELECT name, status FROM companies WHERE id = ?', 'i', [$cid]);
+            if ($co) {
+                $company = trim((string) ($co['name'] ?? ''));
+                if ($status === '') {
+                    $status = trim((string) ($co['status'] ?? ''));
+                }
+            }
+        } catch (Throwable $e) {
+            // ignore
+        }
+    }
     // Always prefer the company desk page when we know the company id.
     $deskPath = $cid > 0 ? ('admin_company.php?id=' . $cid) : 'admin_companies.php';
     $deskLink = function_exists('absolute_url') ? absolute_url($deskPath) : url($deskPath);
@@ -582,6 +649,9 @@ function notify_password_reset_request(string $email): array
         ? ('Password reset · ' . $company)
         : ('Password reset · ' . $email);
     $metaBits = [];
+    if ($company !== '') {
+        $metaBits[] = $company;
+    }
     if ($who !== '') {
         $metaBits[] = $who;
     }
@@ -594,7 +664,7 @@ function notify_password_reset_request(string $email): array
     if ($company === '' && $found) {
         $metaBits[] = 'No company linked';
     }
-    $alertMeta = $found ? implode(' · ', $metaBits) : 'No matching login';
+    $alertMeta = $found || $company !== '' ? implode(' · ', $metaBits) : 'No matching login';
 
     $html = vellisys_email_wrap(
         '<p style="margin:0 0 14px">A client asked Vellisys to reset a desk password. Please help them today.</p>'

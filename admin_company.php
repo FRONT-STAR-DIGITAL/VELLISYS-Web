@@ -278,6 +278,35 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             redirect('admin_company.php?id=' . $id);
         }
     }
+    if ($action === 'reset_passwords_default') {
+        $defaultPw = function_exists('sales_testing_default_password')
+            ? sales_testing_default_password()
+            : 'Folio2026';
+        $okN = 0;
+        $emails = [];
+        foreach ($members as $m) {
+            $uid = (int) ($m['id'] ?? 0);
+            if ($uid < 1) {
+                continue;
+            }
+            $saved = reset_desk_user_password($id, $uid, $defaultPw);
+            if (!empty($saved['ok'])) {
+                $okN++;
+                $emails[] = (string) ($saved['email'] ?? '');
+            }
+        }
+        if ($okN < 1) {
+            $error = 'No desk logins to reset on this company.';
+        } else {
+            flash(
+                'Password reset to ' . $defaultPw . ' for ' . $okN . ' login'
+                . ($okN === 1 ? '' : 's')
+                . ($emails ? (': ' . implode(', ', array_slice($emails, 0, 4)) . (count($emails) > 4 ? '…' : '')) : '')
+                . '.'
+            );
+            redirect('admin_company.php?id=' . $id . '#password-reset');
+        }
+    }
     if ($action === 'suspend_user' || $action === 'restore_user') {
         $uid = (int) post('user_id');
         $saved = set_desk_user_suspended($id, $uid, $action === 'suspend_user');
@@ -1572,6 +1601,26 @@ $locUgRegion = in_array($locRegion, uganda_regions(), true) ? $locRegion : '';
       </table>
     </div>
   <?php endif; ?>
+</div>
+
+<div class="card form-wide" style="margin-top:16px" id="password-reset">
+  <div class="card-head"><h2><?= icon('lock', 16) ?>Password reset</h2></div>
+  <div style="padding:0 22px 22px">
+    <p class="lede">Set every desk login on this company back to the default password <strong>Folio2026</strong>. Use this when a client asks for a password reset.</p>
+    <?php if (!$members): ?>
+      <p class="empty" style="padding:8px 0 0">No desk logins on this company yet.</p>
+    <?php else: ?>
+      <form method="post">
+        <?= csrf_field() ?>
+        <input type="hidden" name="id" value="<?= $id ?>">
+        <input type="hidden" name="action" value="reset_passwords_default">
+        <p class="hint" style="margin:0 0 10px"><?= count($members) ?> login<?= count($members) === 1 ? '' : 's' ?> will use Folio2026 after reset.</p>
+        <div class="actions">
+          <button class="btn" type="submit" onclick="return confirm('Reset all desk passwords on <?= h($company['name']) ?> to Folio2026?');"><?= icon('lock', 16) ?>Reset to Folio2026</button>
+        </div>
+      </form>
+    <?php endif; ?>
+  </div>
 </div>
 
 <div class="card form-wide" style="margin-top:16px" id="delete-company">

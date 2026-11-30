@@ -7481,8 +7481,22 @@ function platform_notifications(int $limit = 12): array
                 $id = (int) ($a['id'] ?? 0);
                 $urgent = ((string) ($a['urgency'] ?? '')) === 'urgent';
                 $kind = (string) ($a['kind'] ?? 'alert');
+                $title = (string) ($a['title'] ?? 'Alert');
+                $meta = (string) ($a['meta'] ?? '');
                 if ($kind === 'password_reset' && function_exists('platform_alert_company_href')) {
                     $href = platform_alert_company_href($a);
+                    if (str_contains($href, 'admin_company.php') && !str_contains($href, '#')) {
+                        $href .= '#password-reset';
+                    }
+                    $coName = function_exists('platform_alert_company_name') ? platform_alert_company_name($a) : '';
+                    if ($coName !== '') {
+                        if (!str_contains($title, $coName)) {
+                            $title = 'Password reset · ' . $coName;
+                        }
+                        if ($meta === '' || !str_contains($meta, $coName)) {
+                            $meta = $meta !== '' ? ($coName . ' · ' . $meta) : $coName;
+                        }
+                    }
                 } else {
                     $href = trim((string) ($a['href'] ?? ''));
                     if ($href === '') {
@@ -7498,8 +7512,8 @@ function platform_notifications(int $limit = 12): array
                 if (!$push([
                     'type' => $kind,
                     'key' => 'alert:' . $id,
-                    'title' => ($urgent ? 'Urgent · ' : '') . (string) ($a['title'] ?? 'Alert'),
-                    'meta' => (string) ($a['meta'] ?? ''),
+                    'title' => ($urgent ? 'Urgent · ' : '') . $title,
+                    'meta' => $meta,
                     'href' => $href,
                     'tone' => $urgent ? 'urgent' : 'info',
                     'actions' => [

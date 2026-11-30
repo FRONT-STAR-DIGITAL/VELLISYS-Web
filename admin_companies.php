@@ -47,15 +47,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         $done = sales_adjust_testing_days($tid, $days);
         flash(empty($done['ok']) ? ($done['error'] ?? 'Failed') : 'Testing time updated to ' . format_date((string) ($done['expires_at'] ?? '')), empty($done['ok']) ? 'err' : 'ok');
-        redirect('admin_companies.php#testing');
+        redirect('admin_companies.php?tab=testing');
     } elseif ($action === 'testing_set_expiry') {
         $done = sales_set_testing_expiry($tid, post('testing_expires_at'));
         flash(empty($done['ok']) ? ($done['error'] ?? 'Failed') : 'Testing end date saved.', empty($done['ok']) ? 'err' : 'ok');
-        redirect('admin_companies.php#testing');
+        redirect('admin_companies.php?tab=testing');
     } elseif ($action === 'testing_set_login') {
         $done = sales_testing_set_login($tid, post('desk_email'), post('reset_password') !== '');
         flash(empty($done['ok']) ? ($done['error'] ?? 'Failed') : ('Desk login updated to ' . ($done['email'] ?? '') . (post('reset_password') !== '' ? ' · password Folio2026' : '')), empty($done['ok']) ? 'err' : 'ok');
-        redirect('admin_companies.php#testing');
+        redirect('admin_companies.php?tab=testing');
     } elseif ($action === 'testing_promote') {
         // Promote needs email + keep/clean choices on the company page.
         redirect('admin_company.php?id=' . $tid . '#promote-onboard');
@@ -64,11 +64,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $co = db_one('SELECT name FROM companies WHERE id = ? AND testing_mode = 1', 'i', [$tid]);
         if (!$co || $confirm !== (string) $co['name']) {
             flash('Type the company name exactly to delete.', 'err');
-            redirect('admin_companies.php#testing');
+            redirect('admin_companies.php?tab=testing');
         }
         $gone = platform_delete_company($tid);
         flash(empty($gone['ok']) ? ($gone['error'] ?? 'Could not delete.') : ($co['name'] . ' deleted.'), empty($gone['ok']) ? 'err' : 'ok');
-        redirect('admin_companies.php#testing');
+        redirect('admin_companies.php?tab=testing');
     } elseif ($action === 'extend_days') {
         $days = (int) post('extend_days');
         if ($days === 0) {
@@ -91,7 +91,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 );
             }
         }
-        redirect('admin_companies.php#expiring');
+        redirect('admin_companies.php?tab=expiring');
     }
 }
 
@@ -145,6 +145,23 @@ usort($expiredPaid, static function ($a, $b) {
     return strcmp((string) ($b['expires_at'] ?? ''), (string) ($a['expires_at'] ?? ''));
 });
 
+$expiringCount = count($expiringSoon) + count($expiredPaid);
+$onboardedCount = count($companies);
+$testingCount = count($testing);
+$tab = strtolower(trim((string) ($_GET['tab'] ?? '')));
+if ($tab === 'live') {
+    $tab = 'onboarded';
+}
+if (!in_array($tab, ['expiring', 'onboarded', 'testing'], true)) {
+    if ($expiringCount > 0) {
+        $tab = 'expiring';
+    } elseif ($onboardedCount > 0) {
+        $tab = 'onboarded';
+    } else {
+        $tab = 'testing';
+    }
+}
+
 layout_admin_start('Companies', $user);
 ?>
 <div class="page-head">
@@ -157,17 +174,35 @@ layout_admin_start('Companies', $user);
 
 <?php if ($error): ?><p class="flash flash-err"><?= icon('alert', 16) ?><?= h($error) ?></p><?php endif; ?>
 
-<?php if ($expiringSoon || $expiredPaid): ?>
-<div class="card" id="expiring" style="margin-bottom:20px">
+<nav class="filter-chips companies-tabs" aria-label="Company lists">
+  <a class="chip<?= $tab === 'expiring' ? ' is-on' : '' ?>" href="<?= h(url('admin_companies.php?tab=expiring')) ?>">
+    Expiring soon<span class="companies-tab-count"><?= (int) $expiringCount ?></span>
+  </a>
+  <a class="chip<?= $tab === 'onboarded' ? ' is-on' : '' ?>" href="<?= h(url('admin_companies.php?tab=onboarded')) ?>">
+    Onboarded<span class="companies-tab-count"><?= (int) $onboardedCount ?></span>
+  </a>
+  <a class="chip<?= $tab === 'testing' ? ' is-on' : '' ?>" href="<?= h(url('admin_companies.php?tab=testing')) ?>">
+    On testing<span class="companies-tab-count"><?= (int) $testingCount ?></span>
+  </a>
+</nav>
+
+<?php if ($tab === 'expiring'): ?>
+<div class="card" id="expiring">
   <div class="company-table-head">
     <div>
-      <h2><?= icon('alert', 14) ?>Renewing within a month</h2>
-      <p class="table-head-meta">Under 31 days left - chase balance or renew.</p>
+      <h2><?= icon('alert', 14) ?>Expiring soon</h2>
+      <p class="table-head-meta">Under 31 days left or already expired - chase balance or renew.</p>
     </div>
+    <?php if ($expiringSoon || $expiredPaid): ?>
+      <label class="company-table-search">
+        <span class="sr-only">Search expiring companies</span>
+        <input type="search" data-table-filter="expiring-companies" placeholder="Search companies..." autocomplete="off" enterkeyhint="search">
+      </label>
+    <?php endif; ?>
   </div>
   <?php if ($expiringSoon): ?>
     <div class="table-scroll">
-    <table class="grid">
+    <table class="grid" data-filterable="expiring-companies">
       <thead>
         <tr>
           <th>Company</th>
@@ -180,8 +215,15 @@ layout_admin_start('Companies', $user);
         </tr>
       </thead>
       <tbody>
-        <?php foreach ($expiringSoon as $c): ?>
-          <tr>
+        <?php foreach ($expiringSoon as $c):
+            $searchBlob = strtolower(trim(
+                (string) $c['name'] . ' ' . company_activated_term_label($c) . ' '
+                . platform_money_company_fee($c, 'paid') . ' ' . platform_money_company_fee($c, 'balance') . ' '
+                . format_date((string) ($c['expires_at'] ?? '')) . ' ' . company_remaining_phrase($c)
+                . ' expiring soon renew'
+            ));
+            ?>
+          <tr data-search="<?= h($searchBlob) ?>">
             <td><a href="<?= h(url('admin_company.php?id=' . (int) $c['id'])) ?>"><strong><?= h((string) $c['name']) ?></strong></a></td>
             <td><?= h(company_activated_term_label($c)) ?></td>
             <td class="mono"><?= h(platform_money_company_fee($c, 'paid')) ?></td>
@@ -206,7 +248,7 @@ layout_admin_start('Companies', $user);
       </tbody>
     </table>
     </div>
-  <?php else: ?>
+  <?php elseif (!$expiredPaid): ?>
     <p class="empty">No live desks renewing within a month right now.</p>
   <?php endif; ?>
   <?php if ($expiredPaid): ?>
@@ -214,7 +256,7 @@ layout_admin_start('Companies', $user);
       <div><h2>Expired - still on the books</h2></div>
     </div>
     <div class="table-scroll">
-    <table class="grid">
+    <table class="grid" data-filterable="expiring-companies">
       <thead>
         <tr>
           <th>Company</th>
@@ -225,8 +267,14 @@ layout_admin_start('Companies', $user);
         </tr>
       </thead>
       <tbody>
-        <?php foreach (array_slice($expiredPaid, 0, 20) as $c): ?>
-          <tr>
+        <?php foreach (array_slice($expiredPaid, 0, 40) as $c):
+            $searchBlob = strtolower(trim(
+                (string) $c['name'] . ' ' . company_activated_term_label($c) . ' '
+                . platform_money_company_fee($c, 'balance') . ' ' . company_remaining_phrase($c)
+                . ' expired'
+            ));
+            ?>
+          <tr data-search="<?= h($searchBlob) ?>">
             <td><a href="<?= h(url('admin_company.php?id=' . (int) $c['id'] . '#term')) ?>"><strong><?= h((string) $c['name']) ?></strong></a></td>
             <td><?= h(company_activated_term_label($c)) ?></td>
             <td class="mono<?= company_fee_balance($c) > 0.009 ? ' neg' : '' ?>"><?= h(platform_money_company_fee($c, 'balance')) ?></td>
@@ -252,15 +300,17 @@ layout_admin_start('Companies', $user);
 </div>
 <?php endif; ?>
 
+<?php if ($tab === 'onboarded'): ?>
 <div class="card" id="live">
   <div class="company-table-head">
     <div>
-      <h2>Live and onboarding</h2>
+      <h2>Onboarded</h2>
+      <p class="table-head-meta">Live and onboarding desks.</p>
     </div>
     <?php if ($companies): ?>
       <label class="company-table-search">
-        <span class="sr-only">Search live companies</span>
-        <input type="search" data-table-filter="live-companies" placeholder="Search companies..." autocomplete="off">
+        <span class="sr-only">Search onboarded companies</span>
+        <input type="search" data-table-filter="live-companies" placeholder="Search companies..." autocomplete="off" enterkeyhint="search">
       </label>
     <?php endif; ?>
   </div>
@@ -296,9 +346,16 @@ layout_admin_start('Companies', $user);
             if ($agentName === '' && !empty($c['sales_agent_id'])) {
                 $agentName = trim((string) (($agentsById[(int) $c['sales_agent_id']]['name'] ?? '')));
             }
-            $searchBlob = strtolower(trim(
-                (string) $c['name'] . ' ' . $agentName . ' ' . company_loc($c, 'country') . ' ' . (string) $c['status']
-            ));
+            $searchBlob = strtolower(trim(implode(' ', array_filter([
+                (string) $c['name'],
+                $agentName,
+                company_loc($c, 'country'),
+                (string) $c['status'],
+                company_term_label($c),
+                !empty($c['expires_at']) ? format_date((string) $c['expires_at']) : company_remaining_phrase($c),
+                (string) ($c['id'] ?? ''),
+                $onlineN > 0 ? 'online' : 'off',
+            ]))));
             ?>
           <tr data-search="<?= h($searchBlob) ?>">
             <td><a href="<?= h(url('admin_company.php?id=' . $c['id'])) ?>"><strong><?= h($c['name']) ?></strong></a></td>
@@ -327,17 +384,19 @@ layout_admin_start('Companies', $user);
     <p class="hint">Use in the last 30 days is sheets issued plus desk events. Online means a sign-in was seen in the last <?= (int) platform_online_window_minutes() ?> minutes. Amounts use the currency in Settings.</p>
   <?php endif; ?>
 </div>
+<?php endif; ?>
 
-<div class="card" id="testing" style="margin-top:20px">
+<?php if ($tab === 'testing'): ?>
+<div class="card" id="testing">
   <div class="company-table-head">
     <div>
-      <h2>Testing mode</h2>
+      <h2>On testing</h2>
       <p class="table-head-meta">Trial desks · default <?= (int) sales_testing_default_days() ?> days.</p>
     </div>
     <?php if ($testing): ?>
       <label class="company-table-search">
         <span class="sr-only">Search testing companies</span>
-        <input type="search" data-table-filter="testing-companies" placeholder="Search testing..." autocomplete="off">
+        <input type="search" data-table-filter="testing-companies" placeholder="Search testing..." autocomplete="off" enterkeyhint="search">
       </label>
     <?php endif; ?>
   </div>
@@ -374,10 +433,17 @@ layout_admin_start('Companies', $user);
                 'status_label' => 'No sign-in yet',
             ];
             $selfOnboarded = function_exists('company_is_self_onboarded') && company_is_self_onboarded($c);
-            $searchBlob = strtolower(trim(
-                (string) $c['name'] . ' ' . (string) ($c['owner_name'] ?? '') . ' ' . (string) ($c['desk_email'] ?? '')
-                . ($selfOnboarded ? ' self-onboarded self-register' : '')
-            ));
+            $searchBlob = strtolower(trim(implode(' ', array_filter([
+                (string) $c['name'],
+                (string) ($c['owner_name'] ?? ''),
+                (string) ($c['desk_email'] ?? ''),
+                company_testing_remaining_label($c),
+                $expVal !== '' ? format_date($expVal) : '',
+                $expired ? 'expired' : 'testing',
+                $selfOnboarded ? 'self-onboarded self-register' : '',
+                !empty($act['online']) ? 'active online' : (string) ($act['status_label'] ?? ''),
+                (string) $cid,
+            ]))));
             ?>
           <tr data-search="<?= h($searchBlob) ?>">
             <td>
@@ -500,20 +566,44 @@ layout_admin_start('Companies', $user);
     </form>
   </details>
 </div>
+<?php endif; ?>
 <script>
 (function(){
+  function normalize(s){
+    return String(s || '').toLowerCase().replace(/\s+/g, ' ').trim();
+  }
+  function tokens(q){
+    return normalize(q).split(' ').filter(Boolean);
+  }
+  function rowHay(row){
+    var blob = normalize(row.getAttribute('data-search') || '');
+    var text = normalize(row.textContent || '');
+    return blob + ' ' + text;
+  }
+  function matchRow(row, parts){
+    if (!parts.length) return true;
+    var hay = rowHay(row);
+    for (var i = 0; i < parts.length; i++) {
+      if (hay.indexOf(parts[i]) === -1) return false;
+    }
+    return true;
+  }
   document.querySelectorAll('[data-table-filter]').forEach(function(input){
     var key = input.getAttribute('data-table-filter');
-    var table = document.querySelector('table[data-filterable="' + key + '"]');
-    if (!table) return;
-    var rows = table.querySelectorAll('tbody tr[data-search]');
-    input.addEventListener('input', function(){
-      var q = (input.value || '').toLowerCase().trim();
-      rows.forEach(function(row){
-        var hay = row.getAttribute('data-search') || '';
-        row.hidden = q !== '' && hay.indexOf(q) === -1;
-      });
+    var tables = document.querySelectorAll('table[data-filterable="' + key + '"]');
+    if (!tables.length) return;
+    var rows = [];
+    tables.forEach(function(table){
+      table.querySelectorAll('tbody tr[data-search]').forEach(function(row){ rows.push(row); });
     });
+    function apply(){
+      var parts = tokens(input.value);
+      rows.forEach(function(row){
+        row.hidden = !matchRow(row, parts);
+      });
+    }
+    input.addEventListener('input', apply);
+    input.addEventListener('search', apply);
   });
 })();
 </script>

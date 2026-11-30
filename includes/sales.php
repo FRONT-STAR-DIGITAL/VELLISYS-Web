@@ -4061,8 +4061,8 @@ function platform_alert_add(
     }
 }
 
-/** Resolve a company desk URL for a platform alert (password reset, etc.). */
-function platform_alert_company_href(array $alert): string
+/** Resolve company id for a platform alert (password reset, etc.). */
+function platform_alert_company_id(array $alert): int
 {
     $cid = (int) ($alert['company_id'] ?? 0);
     if ($cid < 1) {
@@ -4077,7 +4077,7 @@ function platform_alert_company_href(array $alert): string
             try {
                 $row = db_one(
                     "SELECT company_id FROM users
-                     WHERE email = ? AND company_id IS NOT NULL AND company_id > 0
+                     WHERE LOWER(TRIM(email)) = ? AND company_id IS NOT NULL AND company_id > 0
                      ORDER BY role = 'admin' DESC, id ASC LIMIT 1",
                     's',
                     [$email]
@@ -4086,20 +4086,72 @@ function platform_alert_company_href(array $alert): string
             } catch (Throwable $e) {
                 $cid = 0;
             }
+            if ($cid < 1) {
+                try {
+                    $row = db_one(
+                        'SELECT company_id FROM branding
+                         WHERE LOWER(TRIM(email)) = ? AND company_id IS NOT NULL AND company_id > 0
+                         ORDER BY company_id DESC LIMIT 1',
+                        's',
+                        [$email]
+                    );
+                    $cid = (int) ($row['company_id'] ?? 0);
+                } catch (Throwable $e) {
+                    $cid = 0;
+                }
+            }
+            if ($cid < 1) {
+                try {
+                    $row = db_one(
+                        'SELECT company_id FROM signups
+                         WHERE LOWER(TRIM(email)) = ? AND company_id IS NOT NULL AND company_id > 0
+                         ORDER BY id DESC LIMIT 1',
+                        's',
+                        [$email]
+                    );
+                    $cid = (int) ($row['company_id'] ?? 0);
+                } catch (Throwable $e) {
+                    $cid = 0;
+                }
+            }
         }
     }
     if ($cid > 0) {
-        // Confirm the company still exists so Open never bounces to the list.
         try {
             $co = db_one('SELECT id FROM companies WHERE id = ?', 'i', [$cid]);
             if ($co) {
-                return url('admin_company.php?id=' . $cid);
+                return $cid;
             }
         } catch (Throwable $e) {
-            return url('admin_company.php?id=' . $cid);
+            return $cid;
         }
     }
+    return 0;
+}
+
+/** Resolve a company desk URL for a platform alert (password reset, etc.). */
+function platform_alert_company_href(array $alert): string
+{
+    $cid = platform_alert_company_id($alert);
+    if ($cid > 0) {
+        return url('admin_company.php?id=' . $cid);
+    }
     return url('admin_companies.php');
+}
+
+/** Company name for a platform alert, when resolvable. */
+function platform_alert_company_name(array $alert): string
+{
+    $cid = platform_alert_company_id($alert);
+    if ($cid < 1) {
+        return '';
+    }
+    try {
+        $co = db_one('SELECT name FROM companies WHERE id = ?', 'i', [$cid]);
+        return trim((string) ($co['name'] ?? ''));
+    } catch (Throwable $e) {
+        return '';
+    }
 }
 
 function platform_alerts_unread(int $limit = 20): array

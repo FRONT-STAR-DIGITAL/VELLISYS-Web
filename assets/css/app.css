@@ -7952,13 +7952,46 @@ body.has-upload-progress .app-tabbar {
 }
 .company-table-search input[type="search"] {
   width: 100%;
-  min-height: 34px;
-  padding: 6px 10px;
+  min-height: 36px;
+  padding: 8px 10px;
   font: inherit;
-  font-size: 13px;
+  /* 16px prevents iOS Safari zoom-on-focus */
+  font-size: 16px;
+  line-height: 1.25;
   border: 1px solid var(--line);
   border-radius: 8px;
   background: #fff;
+  -webkit-appearance: none;
+  appearance: none;
+}
+.companies-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 14px;
+}
+.companies-tabs .chip {
+  gap: 8px;
+  min-height: 36px;
+  padding: 6px 12px;
+}
+.companies-tab-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.5rem;
+  height: 1.35rem;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--brand) 12%, #fff);
+  color: var(--brand-ink, #08143a);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+}
+.companies-tabs .chip.is-on .companies-tab-count {
+  background: color-mix(in srgb, #fff 22%, transparent);
+  color: var(--on-brand, #fff);
 }
 .admin-body #testing .table-scroll,
 .admin-body #live .table-scroll {
@@ -8078,6 +8111,21 @@ body.has-upload-progress .app-tabbar {
     flex: 0 0 auto;
     width: 100%;
     min-width: 0;
+  }
+  .company-table-search input[type="search"] {
+    font-size: 16px;
+    min-height: 44px;
+  }
+  .companies-tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    margin: 0 0 12px;
+    padding-bottom: 2px;
+  }
+  .companies-tabs .chip {
+    flex: 0 0 auto;
+    white-space: nowrap;
   }
   .card-head {
     padding: 8px 12px;
