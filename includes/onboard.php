@@ -26,6 +26,29 @@ function provision_paid_order(array $order): array
         return $order;
     }
     $fresh = db_one('SELECT * FROM website_orders WHERE id = ?', 'i', [$id]) ?: $order;
+    if (function_exists('order_is_renewal') && order_is_renewal($fresh)) {
+        static $renewApplied = [];
+        if (!empty($renewApplied[$id])) {
+            return $fresh;
+        }
+        // Mark once per request so IPN + callback do not double-extend.
+        $flag = 'renew_applied:' . $id;
+        $done = db_one("SELECT v FROM schema_meta WHERE k = ?", 's', [$flag]);
+        if ($done) {
+            $renewApplied[$id] = true;
+            return $fresh;
+        }
+        if (function_exists('apply_company_renewal_payment')) {
+            apply_company_renewal_payment($fresh);
+        }
+        try {
+            db_exec("REPLACE INTO schema_meta (k, v) VALUES (?, '1')", 's', [$flag]);
+        } catch (Throwable $e) {
+            // ignore
+        }
+        $renewApplied[$id] = true;
+        return db_one('SELECT * FROM website_orders WHERE id = ?', 'i', [$id]) ?: $fresh;
+    }
     if (trim((string) ($fresh['onboard_token'] ?? '')) !== '' && (int) ($fresh['company_id'] ?? 0) > 0) {
         return $fresh;
     }

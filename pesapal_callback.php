@@ -25,11 +25,45 @@ if ($order) {
     }
 }
 
+$isRenewal = $order && function_exists('order_is_renewal') && order_is_renewal($order);
 $status = (string) ($order['status'] ?? ($cancelled ? 'cancelled' : 'pending'));
+
+// Desk renewals return to the signed-in dashboard once Pesapal confirms.
+if ($isRenewal) {
+    if ($status === 'paid') {
+        $days = (int) ($order['renew_days'] ?? 0);
+        flash(
+            'Payment received. Your desk is renewed'
+            . ($days > 0 ? (' for ' . $days . ' days') : '')
+            . '. Thank you.',
+            'ok'
+        );
+        if (current_user()) {
+            redirect('dashboard.php');
+        }
+        redirect('login.php?next=dashboard.php');
+    }
+    if (in_array($status, ['cancelled', 'failed'], true)) {
+        flash(
+            $status === 'cancelled'
+                ? 'Payment was cancelled. You can try again from the subscribe window.'
+                : 'Payment did not go through. Try again or call ' . (function_exists('company_subscribe_admin_phone') ? company_subscribe_admin_phone() : '+256779971024') . '.',
+            'err'
+        );
+        if (current_user()) {
+            redirect('dashboard.php');
+        }
+        redirect('login.php');
+    }
+}
+
 $pkg = $order ? pricing_package((string) $order['plan']) : null;
 $retry = $order
     ? url(checkout_plan_url((string) $order['plan'], (string) $order['public_id']))
     : url('index.php#pricing');
+$merchant = function_exists('pesapal_merchant_display_name')
+    ? pesapal_merchant_display_name()
+    : 'FRONT STAR DIGITAL INNOVATIONS';
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -53,6 +87,7 @@ $retry = $order
         <p class="lp-kicker">Paid</p>
         <h1>We have your payment</h1>
         <p>Thank you. <strong><?= h((string) ($order['company'] ?? '')) ?></strong> paid for <?= h($pkg['name'] ?? 'a desk') ?>. Choose the email and password you will use. We also emailed this link to <?= h((string) ($order['email'] ?? '')) ?> from <?= h(product_email()) ?>.</p>
+        <p class="muted">Pesapal payment received by <?= h($merchant) ?>.</p>
       <?php elseif ($status === 'cancelled'): ?>
         <p class="lp-kicker">Cancelled</p>
         <h1>Payment was cancelled</h1>
@@ -65,14 +100,21 @@ $retry = $order
         <p class="lp-kicker">Waiting</p>
         <h1>Payment is still processing</h1>
         <p>If money left the account, sit tight. We email you when the payment confirms. Refresh this page in a minute.</p>
+        <?php if ($isRenewal && current_user()): ?>
+          <p><a href="<?= h(url('dashboard.php')) ?>">Return to your desk</a> - access unlocks as soon as Pesapal confirms.</p>
+        <?php endif; ?>
       <?php endif; ?>
       <div class="lp-cta">
         <?php if ($status === 'paid' && $order && trim((string) ($order['onboard_token'] ?? '')) !== ''): ?>
           <a class="lp-btn lp-btn-solid" href="<?= h(url('register.php?t=' . rawurlencode((string) $order['onboard_token']))) ?>">Set up your desk</a>
         <?php endif; ?>
         <?php if ($order && in_array($status, ['failed', 'cancelled', 'pending', 'draft'], true)): ?>
-          <a class="lp-btn lp-btn-solid" href="<?= h($retry) ?>">Return to checkout</a>
-          <a class="lp-btn lp-btn-ghost" href="<?= h(url('create_account.php')) ?>">Create Account</a>
+          <?php if ($isRenewal && current_user()): ?>
+            <a class="lp-btn lp-btn-solid" href="<?= h(url('dashboard.php')) ?>">Back to desk</a>
+          <?php else: ?>
+            <a class="lp-btn lp-btn-solid" href="<?= h($retry) ?>">Return to checkout</a>
+            <a class="lp-btn lp-btn-ghost" href="<?= h(url('create_account.php')) ?>">Create Account</a>
+          <?php endif; ?>
         <?php endif; ?>
         <a class="lp-btn lp-btn-ghost" href="<?= h($status === 'paid' ? url('login.php') : url()) ?>"><?= $status === 'paid' ? 'Sign in' : 'Back to Vellisys' ?></a>
       </div>

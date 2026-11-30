@@ -2012,6 +2012,116 @@ table.grid tr.is-muted td { color: var(--muted); }
 .expired-pop .welcome-kicker { color: #b42318; }
 .expired-pop .welcome-pop-card h2 { color: #7a1f1a; }
 .expired-pop .welcome-actions a.btn { text-decoration: none; justify-content: center; }
+.expired-gate {
+  position: fixed;
+  inset: 0;
+  z-index: 280;
+  background: rgba(15, 23, 42, .28);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px 16px calc(28px + var(--app-tabbar-h, 0px));
+}
+.expired-gate-card {
+  width: min(560px, 100%);
+  max-height: min(90dvh, 720px);
+  overflow: auto;
+  background: #fff;
+  border: 1px solid #cfd5e3;
+  border-radius: 10px;
+  box-shadow: 0 18px 50px rgba(8, 20, 58, .18);
+  display: flex;
+  flex-direction: column;
+}
+.expired-gate-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 16px;
+  background: #eef1f6;
+  border-bottom: 1px solid #d7dce8;
+}
+.expired-gate-head h2 {
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.3;
+  color: #10182c;
+}
+.expired-gate-head .icon { color: #b42318; flex: 0 0 auto; }
+.expired-gate-body {
+  padding: 16px 18px 8px;
+  color: #1b2437;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.expired-gate-body > p { margin: 0 0 12px; }
+.expired-gate-options {
+  display: grid;
+  gap: 12px;
+  margin: 4px 0 14px;
+}
+.expired-gate-option {
+  border: 1px solid #d7dce8;
+  border-radius: 8px;
+  padding: 12px 12px 10px;
+  background: #fbfcfe;
+}
+.expired-gate-option h3 {
+  margin: 0 0 6px;
+  font-size: 14px;
+  color: #08143A;
+}
+.expired-gate-option p { margin: 0 0 10px; }
+.expired-gate-merchant {
+  font-size: 13px;
+  color: #445;
+}
+.expired-gate-inline,
+.expired-gate-pay {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: end;
+}
+.expired-gate-pay {
+  flex-direction: column;
+  align-items: stretch;
+}
+.expired-gate-pay label {
+  font-size: 12px;
+  font-weight: 700;
+  color: #445;
+}
+.expired-gate-pay select {
+  width: 100%;
+  min-height: 40px;
+  border: 1px solid #cfd5e3;
+  border-radius: 8px;
+  padding: 8px 10px;
+  font: inherit;
+  background: #fff;
+}
+.expired-gate-pay .btn,
+.expired-gate-inline .btn {
+  justify-content: center;
+  text-decoration: none;
+}
+.expired-gate-foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px 16px;
+  background: #eef1f6;
+  border-top: 1px solid #d7dce8;
+}
+.expired-gate-foot .btn,
+.expired-gate-foot form { margin: 0; }
+@media (min-width: 560px) {
+  .expired-gate-pay { flex-direction: row; align-items: end; }
+  .expired-gate-pay select { flex: 1 1 auto; width: auto; }
+  .expired-gate-pay .btn { flex: 0 0 auto; }
+}
 .welcome-pop-card {
   background: #fff;
   border: 1px solid #08143A;

@@ -56,7 +56,7 @@ function db_has_column(mysqli $db, string $table, string $column, bool $refresh 
 /** Bump when folio_ensure_* / migrate paths change so one request re-runs schema ensures after deploy. */
 function folio_schema_stamp(): string
 {
-    return '86';
+    return '87';
 }
 
 /** One-time client 2-day expiry grace request (subscribe gate). */
@@ -70,6 +70,28 @@ function folio_ensure_expiry_grace(mysqli $db): void
     if (!db_has_column($db, 'companies', 'expiry_grace_at')) {
         @$db->query('ALTER TABLE companies ADD COLUMN expiry_grace_at DATETIME NULL');
         db_has_column($db, 'companies', 'expiry_grace_at', true);
+    }
+}
+
+/** Desk self-renewal via Pesapal (purpose + days on website_orders). */
+function folio_ensure_renewal_orders(mysqli $db): void
+{
+    static $ready = false;
+    if ($ready) {
+        return;
+    }
+    $ready = true;
+    if (!db_has_column($db, 'website_orders', 'purpose')) {
+        @$db->query("ALTER TABLE website_orders ADD COLUMN purpose VARCHAR(20) NOT NULL DEFAULT 'checkout'");
+        db_has_column($db, 'website_orders', 'purpose', true);
+    }
+    if (!db_has_column($db, 'website_orders', 'renew_days')) {
+        @$db->query('ALTER TABLE website_orders ADD COLUMN renew_days INT UNSIGNED NOT NULL DEFAULT 0');
+        db_has_column($db, 'website_orders', 'renew_days', true);
+    }
+    if (!db_has_column($db, 'website_orders', 'company_id')) {
+        @$db->query('ALTER TABLE website_orders ADD COLUMN company_id INT UNSIGNED NULL');
+        db_has_column($db, 'website_orders', 'company_id', true);
     }
 }
 
@@ -1847,6 +1869,7 @@ function folio_migrate(mysqli $db): void
     folio_ensure_company_sales_agent($db);
     folio_ensure_fee_proportional_expiry($db);
     folio_ensure_expiry_grace($db);
+    folio_ensure_renewal_orders($db);
 
     $tables = $db->query("SHOW TABLES LIKE 'users'");
     if (!$tables || $tables->num_rows === 0) {

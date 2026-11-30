@@ -166,7 +166,14 @@ function pesapal_submit_order(array $order, string $token, string $ipnId): array
         'id' => (string) $order['merchant_ref'],
         'currency' => $payCcy,
         'amount' => $payAmount,
-        'description' => mb_substr('Vellisys ' . ($order['plan_name'] ?? 'desk') . ' for ' . $order['company'], 0, 100),
+        'description' => mb_substr(
+            ((function_exists('order_is_renewal') && order_is_renewal($order))
+                ? ('Vellisys renewal via ' . (function_exists('pesapal_merchant_display_name') ? pesapal_merchant_display_name() : 'Front Star') . ' · ')
+                : 'Vellisys ')
+            . ($order['plan_name'] ?? 'desk') . ' for ' . $order['company'],
+            0,
+            100
+        ),
         'callback_url' => absolute_url('pesapal_callback.php'),
         'cancellation_url' => absolute_url('pesapal_callback.php?cancel=1'),
         'notification_id' => $ipnId,
@@ -353,22 +360,29 @@ function apply_order_payment_status(array $order, string $status, string $error 
     );
     $fresh = db_one('SELECT * FROM website_orders WHERE id = ?', 'i', [(int) $order['id']]) ?: $order;
     if ($status === 'paid') {
-        attach_order_signup($fresh, 'paid');
-        $fresh = provision_paid_order($fresh);
-        notify_admin_order($fresh, 'paid');
-        $amt = (float) ($fresh['amount'] ?? 0);
-        if ($amt > 0 && function_exists('record_platform_fee')) {
-            record_platform_fee(
-                (int) ($fresh['company_id'] ?? 0),
-                $amt,
-                (string) ($fresh['currency'] ?? 'USD'),
-                'checkout',
-                'Package payment'
-            );
+        if (function_exists('order_is_renewal') && order_is_renewal($fresh)) {
+            // Extends the desk + ledger inside apply_company_renewal_payment.
+            $fresh = provision_paid_order($fresh);
+        } else {
+            attach_order_signup($fresh, 'paid');
+            $fresh = provision_paid_order($fresh);
+            notify_admin_order($fresh, 'paid');
+            $amt = (float) ($fresh['amount'] ?? 0);
+            if ($amt > 0 && function_exists('record_platform_fee')) {
+                record_platform_fee(
+                    (int) ($fresh['company_id'] ?? 0),
+                    $amt,
+                    (string) ($fresh['currency'] ?? 'USD'),
+                    'checkout',
+                    'Package payment'
+                );
+            }
         }
     } elseif (in_array($status, ['failed', 'cancelled'], true)) {
-        attach_order_signup($fresh, $status);
-        notify_admin_order($fresh, $status);
+        if (!(function_exists('order_is_renewal') && order_is_renewal($fresh))) {
+            attach_order_signup($fresh, $status);
+            notify_admin_order($fresh, $status);
+        }
     }
     return $fresh;
 }
@@ -421,7 +435,11 @@ function start_pesapal_payment(array $order): array
         return ['ok' => false, 'error' => (string) ($ipn['error'] ?? 'Could not register Pesapal notifications.')];
     }
     $plan = pricing_package((string) $order['plan']);
-    $order['plan_name'] = $plan['name'] ?? 'desk';
+    if (empty($order['plan_name'])) {
+        $order['plan_name'] = (function_exists('order_is_renewal') && order_is_renewal($order))
+            ? ('renewal ' . (int) ($order['renew_days'] ?? 0) . ' days')
+            : ($plan['name'] ?? 'desk');
+    }
     $sent = pesapal_submit_order($order, $auth['token'], $ipn['id']);
     if (empty($sent['ok'])) {
         return ['ok' => false, 'error' => (string) ($sent['error'] ?? 'Pesapal did not accept the order.')];

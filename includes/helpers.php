@@ -6195,12 +6195,295 @@ function company_subscribe_whatsapp_url(?array $company = null): string
     $msg = $name !== ''
         ? 'Hello Vellisys, I want to subscribe / renew for ' . $name . '. I can pay in installments if needed.'
         : 'Hello Vellisys, I want to subscribe / renew. I can pay in installments if needed.';
-    $phones = function_exists('product_phones') ? product_phones() : [];
-    $phone = (string) ($phones[0] ?? '');
+    $phone = company_subscribe_admin_phone();
     if ($phone !== '' && function_exists('phone_whatsapp_href')) {
         return phone_whatsapp_href($phone, $msg);
     }
     return function_exists('public_packages_url') ? public_packages_url() : url('index.php#pricing');
+}
+
+/** Pesapal merchant label shown to clients (Vellisys pays through Front Star). */
+function pesapal_merchant_display_name(): string
+{
+    return 'FRONT STAR DIGITAL INNOVATIONS';
+}
+
+function company_subscribe_admin_phone(): string
+{
+    return '+256779971024';
+}
+
+/** @return list<int> */
+function company_renewal_day_options(): array
+{
+    return [7, 14, 30, 90, 180, 365];
+}
+
+function company_quoted_term_days(array $company): int
+{
+    $term = max(0.0, (float) ($company['paid_term'] ?? 0));
+    $unit = function_exists('normalize_paid_unit')
+        ? normalize_paid_unit((string) ($company['paid_unit'] ?? 'years'))
+        : 'years';
+    if ($term <= 0.0001) {
+        return 365;
+    }
+    $days = match ($unit) {
+        'weeks' => (int) round($term * 7),
+        'months' => (int) round($term * 30),
+        default => (int) round($term * 365),
+    };
+    return max(1, $days);
+}
+
+/**
+ * Price a renewal span from the company's quoted fee (installments = fewer days).
+ *
+ * @return array{ok:bool,error?:string,days?:int,amount?:float,amount_ugx?:float,currency?:string,daily?:float}
+ */
+function company_renewal_quote(array $company, int $days): array
+{
+    $allowed = company_renewal_day_options();
+    if (!in_array($days, $allowed, true)) {
+        return ['ok' => false, 'error' => 'Pick how many days to subscribe for.'];
+    }
+    $currency = function_exists('company_fee_currency')
+        ? company_fee_currency($company)
+        : 'UGX';
+    $fee = function_exists('company_fee_amount') ? company_fee_amount($company) : 0.0;
+    $termDays = company_quoted_term_days($company);
+    if ($fee <= 0.009) {
+        $planKey = (string) ($company['plan'] ?? 'sme');
+        $pkg = function_exists('pricing_package') ? pricing_package($planKey) : null;
+        if (!$pkg && function_exists('pricing_package')) {
+            $pkg = pricing_package('sme');
+        }
+        $feeUgx = (float) ($pkg['price_ugx'] ?? 200000);
+        $termDays = 365;
+        if (strtoupper($currency) === 'UGX') {
+            $fee = $feeUgx;
+        } elseif (function_exists('pricing_convert_ugx')) {
+            $fee = pricing_convert_ugx($feeUgx, $currency);
+        } else {
+            $fee = $feeUgx;
+            $currency = 'UGX';
+        }
+    }
+    $daily = $fee / max(1, $termDays);
+    $amount = round($daily * $days, 0);
+    if ($amount < 500) {
+        $amount = 500.0;
+    }
+    $amountUgx = $amount;
+    if (strtoupper($currency) !== 'UGX' && function_exists('platform_convert')) {
+        $amountUgx = (float) platform_convert($amount, $currency, 'UGX');
+    }
+    return [
+        'ok' => true,
+        'days' => $days,
+        'amount' => $amount,
+        'amount_ugx' => round($amountUgx, 2),
+        'currency' => strtoupper($currency),
+        'daily' => round($daily, 4),
+    ];
+}
+
+function order_is_renewal(?array $order): bool
+{
+    if (!$order) {
+        return false;
+    }
+    if (strtolower(trim((string) ($order['purpose'] ?? ''))) === 'renewal') {
+        return true;
+    }
+    return (int) ($order['renew_days'] ?? 0) > 0 && (int) ($order['company_id'] ?? 0) > 0;
+}
+
+/**
+ * @return array{ok:bool,error?:string,order?:array}
+ */
+function create_company_renewal_order(array $company, array $user, int $days): array
+{
+    if (function_exists('folio_ensure_renewal_orders')) {
+        folio_ensure_renewal_orders(db());
+    }
+    $quote = company_renewal_quote($company, $days);
+    if (empty($quote['ok'])) {
+        return ['ok' => false, 'error' => (string) ($quote['error'] ?? 'Could not price renewal.')];
+    }
+    $cid = (int) ($company['id'] ?? 0);
+    if ($cid < 1) {
+        return ['ok' => false, 'error' => 'Company not found.'];
+    }
+    $planKey = (string) ($company['plan'] ?? 'sme');
+    if (function_exists('pricing_package') && !pricing_package($planKey)) {
+        $planKey = 'sme';
+    }
+    $name = trim((string) ($user['name'] ?? '')) ?: 'Accounts';
+    $email = strtolower(trim((string) ($user['email'] ?? '')));
+    if ($email === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        return ['ok' => false, 'error' => 'Your login email is missing. Contact support.'];
+    }
+    $phone = '';
+    try {
+        $brand = db_one('SELECT phone FROM branding WHERE company_id = ?', 'i', [$cid]);
+        $phone = trim((string) ($brand['phone'] ?? ''));
+    } catch (Throwable $e) {
+        $phone = '';
+    }
+    if ($phone === '') {
+        $phone = company_subscribe_admin_phone();
+    }
+    $now = function_exists('desk_now') ? desk_now()->format('Y-m-d H:i:s') : date('Y-m-d H:i:s');
+    $publicId = function_exists('order_public_id') ? order_public_id() : bin2hex(random_bytes(8));
+    $ref = function_exists('order_merchant_ref') ? order_merchant_ref() : ('VS-R' . strtoupper(bin2hex(random_bytes(5))));
+    $companyName = trim((string) ($company['name'] ?? 'Company'));
+    $amount = (float) $quote['amount'];
+    $amountUgx = (float) $quote['amount_ugx'];
+    $currency = (string) $quote['currency'];
+    try {
+        $newId = db_exec(
+            'INSERT INTO website_orders (public_id, merchant_ref, plan, stock_addon, currency, amount, amount_ugx, name, company, email, phone, city, country, status, purpose, renew_days, company_id, created_at, updated_at)
+             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+            'sssisddssssssssiiss',
+            [
+                $publicId,
+                $ref,
+                $planKey,
+                1,
+                $currency,
+                $amount,
+                $amountUgx,
+                $name,
+                $companyName,
+                $email,
+                $phone,
+                '',
+                'Uganda',
+                'draft',
+                'renewal',
+                $days,
+                $cid,
+                $now,
+                $now,
+            ]
+        );
+    } catch (Throwable $e) {
+        // Fallback without purpose columns if migrate lagging.
+        try {
+            $newId = db_exec(
+                'INSERT INTO website_orders (public_id, merchant_ref, plan, stock_addon, currency, amount, amount_ugx, name, company, email, phone, city, country, status, company_id, created_at, updated_at)
+                 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+                'sssisddsssssssiiss',
+                [
+                    $publicId, $ref, $planKey, 1, $currency, $amount, $amountUgx, $name, $companyName,
+                    $email, $phone, '', 'Uganda', 'draft', $cid, $now, $now,
+                ]
+            );
+            if ($newId > 0 && function_exists('db_has_column') && db_has_column(db(), 'website_orders', 'purpose')) {
+                db_exec('UPDATE website_orders SET purpose=?, renew_days=? WHERE id=?', 'sii', ['renewal', $days, $newId]);
+            }
+        } catch (Throwable $e2) {
+            return ['ok' => false, 'error' => 'Could not start payment. Try again or call support.'];
+        }
+    }
+    $order = db_one('SELECT * FROM website_orders WHERE id = ?', 'i', [(int) $newId]);
+    if (!$order) {
+        return ['ok' => false, 'error' => 'Could not start payment. Try again or call support.'];
+    }
+    return ['ok' => true, 'order' => $order];
+}
+
+/**
+ * Activate paid renewal days on the company desk.
+ *
+ * @return array{ok:bool,error?:string,expires_at?:string}
+ */
+function apply_company_renewal_payment(array $order): array
+{
+    $cid = (int) ($order['company_id'] ?? 0);
+    $days = (int) ($order['renew_days'] ?? 0);
+    $amount = round((float) ($order['amount'] ?? 0), 2);
+    $currency = strtoupper(trim((string) ($order['currency'] ?? 'UGX')));
+    if ($cid < 1 || $days < 1 || $amount <= 0.009) {
+        return ['ok' => false, 'error' => 'Renewal order is incomplete.'];
+    }
+    $co = db_one('SELECT * FROM companies WHERE id = ?', 'i', [$cid]);
+    if (!$co) {
+        return ['ok' => false, 'error' => 'Company not found.'];
+    }
+    $today = date('Y-m-d');
+    $base = function_exists('company_expires_on') ? company_expires_on($co) : trim((string) ($co['expires_at'] ?? ''));
+    if (!$base || $base < $today) {
+        $base = $today;
+    }
+    $dt = DateTime::createFromFormat('Y-m-d', $base);
+    if (!$dt) {
+        $dt = new DateTime($today);
+    }
+    $dt->modify('+' . $days . ' days');
+    $expires = $dt->format('Y-m-d');
+    $feeAmount = function_exists('company_fee_amount') ? company_fee_amount($co) : (float) ($co['fee_amount'] ?? 0);
+    $newPaid = round((function_exists('company_fee_paid') ? company_fee_paid($co) : (float) ($co['fee_paid'] ?? 0)) + $amount, 2);
+    if ($feeAmount < $newPaid) {
+        $feeAmount = $newPaid;
+    }
+    if ($feeAmount <= 0.009) {
+        $feeAmount = $newPaid;
+    }
+    $paidFrom = trim((string) ($co['paid_from'] ?? ''));
+    if ($paidFrom === '' || $paidFrom < $today) {
+        $paidFrom = $today;
+    }
+    $term = (float) ($co['paid_term'] ?? 0);
+    $unit = function_exists('normalize_paid_unit')
+        ? normalize_paid_unit((string) ($co['paid_unit'] ?? 'years'))
+        : 'years';
+    if ($term <= 0.0001) {
+        $term = 1;
+        $unit = 'years';
+    }
+    $remindClear = function_exists('db_has_column') && db_has_column(db(), 'companies', 'fee_remind_sent')
+        ? ', fee_remind_sent=NULL'
+        : '';
+    $testingClear = '';
+    if (function_exists('company_is_testing') && company_is_testing($co)) {
+        $testingClear = ', testing_mode=0, testing_owner_id=NULL, testing_expires_at=NULL, status=\'live\'';
+    } elseif (($co['status'] ?? '') === 'onboarding') {
+        $testingClear = ', status=\'live\'';
+    }
+    db_exec(
+        'UPDATE companies SET paid_term=?, paid_unit=?, paid_from=?, expires_at=?, renewal_notice_sent_at=NULL'
+        . $remindClear . $testingClear . ', fee_amount=?, fee_paid=?, fee_currency=? WHERE id=?',
+        'dsssddsi',
+        [$term, $unit, $paidFrom, $expires, $feeAmount, $newPaid, $currency !== '' ? $currency : 'UGX', $cid]
+    );
+    if (function_exists('sync_company_fee_ledger')) {
+        sync_company_fee_ledger($cid, $newPaid, $currency !== '' ? $currency : 'UGX', 'Pesapal renewal · ' . $days . ' days');
+    } elseif (function_exists('record_platform_fee')) {
+        record_platform_fee($cid, $amount, $currency !== '' ? $currency : 'UGX', 'renewal', 'Pesapal renewal · ' . $days . ' days');
+    }
+    if (function_exists('company_mark_onboard_step')) {
+        company_mark_onboard_step($cid, 'paid_term');
+        company_mark_onboard_step($cid, 'package_paid');
+    }
+    $fresh = db_one('SELECT * FROM companies WHERE id = ?', 'i', [$cid]) ?: $co;
+    if (function_exists('desk_notify_fee_payment')) {
+        desk_notify_fee_payment($cid, $amount, $currency !== '' ? $currency : 'UGX', $fresh);
+    }
+    if (function_exists('current_company')) {
+        current_company(true);
+    }
+    if (function_exists('notify_platform')) {
+        $cname = trim((string) ($co['name'] ?? 'Company'));
+        $html = '<p style="margin:0"><strong>' . h($cname) . '</strong> paid a Pesapal renewal for <strong>'
+            . (int) $days . ' days</strong> (' . h(money($amount, $currency !== '' ? $currency : 'UGX')) . ').</p>'
+            . '<p style="margin:10px 0 0">Access until <strong>' . h(format_date($expires)) . '</strong>. Merchant: '
+            . h(pesapal_merchant_display_name()) . '.</p>';
+        $text = $cname . ' paid Pesapal renewal for ' . $days . ' days until ' . $expires . '.';
+        notify_platform('Renewal paid: ' . $cname, $html, $text);
+    }
+    return ['ok' => true, 'expires_at' => $expires];
 }
 
 /**
@@ -6463,12 +6746,16 @@ function handle_desk_welcome_dismiss(): void
 
 function handle_expired_account_actions(): void
 {
-    if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST' || post('action') !== 'request_expiry_grace') {
+    if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
+        return;
+    }
+    $action = post('action');
+    if (!in_array($action, ['request_expiry_grace', 'start_renewal_pay'], true)) {
         return;
     }
     if (!csrf_valid()) {
         flash('Please try again.', 'err');
-        redirect(basename($_SERVER['SCRIPT_NAME'] ?? 'dashboard.php'));
+        redirect('dashboard.php');
     }
     $user = current_user();
     if (!$user || ($user['role'] ?? '') === 'platform' || (function_exists('is_acting_admin') && is_acting_admin())) {
@@ -6478,13 +6765,39 @@ function handle_expired_account_actions(): void
     if ($cid < 1) {
         return;
     }
-    $done = company_request_expiry_grace($cid);
-    if (!empty($done['ok'])) {
-        flash('2 days added. Please subscribe before this short extension ends - installments are fine.', 'ok');
-    } else {
-        flash((string) ($done['error'] ?? 'Could not add 2 days.'), 'err');
+    if ($action === 'request_expiry_grace') {
+        $done = company_request_expiry_grace($cid);
+        if (!empty($done['ok'])) {
+            flash('2 days added. Please subscribe before this short extension ends - installments are fine.', 'ok');
+        } else {
+            flash((string) ($done['error'] ?? 'Could not add 2 days.'), 'err');
+        }
+        redirect('dashboard.php');
     }
-    redirect('dashboard.php');
+
+    $company = db_one('SELECT * FROM companies WHERE id = ?', 'i', [$cid]);
+    if (!$company || !company_access_expired($company)) {
+        flash('This desk is already active.', 'ok');
+        redirect('dashboard.php');
+    }
+    $days = (int) post('renew_days');
+    $created = create_company_renewal_order($company, $user, $days);
+    if (empty($created['ok']) || empty($created['order'])) {
+        flash((string) ($created['error'] ?? 'Could not start payment.'), 'err');
+        redirect('dashboard.php');
+    }
+    $order = $created['order'];
+    $order['plan_name'] = 'renewal ' . $days . ' days';
+    if (!function_exists('start_pesapal_payment')) {
+        flash('Payment is unavailable right now. Call ' . company_subscribe_admin_phone() . '.', 'err');
+        redirect('dashboard.php');
+    }
+    $pay = start_pesapal_payment($order);
+    if (empty($pay['ok']) || trim((string) ($pay['redirect'] ?? '')) === '') {
+        flash((string) ($pay['error'] ?? 'Pesapal did not open. Call ' . company_subscribe_admin_phone() . '.'), 'err');
+        redirect('dashboard.php');
+    }
+    redirect((string) $pay['redirect']);
 }
 
 function render_expired_account_pop(array $user): void
@@ -6504,27 +6817,77 @@ function render_expired_account_pop(array $user): void
     }
     $testing = function_exists('company_is_testing') && company_is_testing($company);
     $graceUsed = company_expiry_grace_used($company);
-    // After the one-time 2-day ask, only show Account expired + Subscribe.
-    $title = $graceUsed ? 'Account expired' : ($testing ? 'Testing expired' : 'Account expired');
-    $lead = $graceUsed
-        ? 'Account expired. Subscribe to continue.'
+    $title = $graceUsed ? 'Your account has expired.' : ($testing ? 'Your testing has expired.' : 'Your account has expired.');
+    $reason = $graceUsed
+        ? 'Your subscription ended and the one-time 2-day request was already used.'
         : ($testing
-            ? 'Your testing access has ended. Subscribe to continue, or request 2 more days once.'
-            : 'Your subscription has ended. Subscribe to continue, or request 2 more days once.');
-    $subscribeHref = company_subscribe_whatsapp_url($company);
-    $phones = implode(' or ', product_phones());
+            ? 'The free testing period for this desk has ended.'
+            : 'The paid subscription for this desk has ended.');
+    $adminPhone = company_subscribe_admin_phone();
+    $wa = company_subscribe_whatsapp_url($company);
+    $merchant = pesapal_merchant_display_name();
+    $dayOpts = company_renewal_day_options();
+    $quotes = [];
+    foreach ($dayOpts as $d) {
+        $q = company_renewal_quote($company, $d);
+        if (!empty($q['ok'])) {
+            $quotes[$d] = $q;
+        }
+    }
+    $defaultDays = isset($quotes[30]) ? 30 : (int) (array_key_first($quotes) ?: 30);
     ?>
-  <div class="welcome-pop expired-pop" role="dialog" aria-modal="true" aria-labelledby="expired-account-title">
-    <div class="welcome-pop-card">
-      <p class="welcome-kicker"><?= $graceUsed ? 'Subscription' : ($testing ? 'Testing desk' : 'Subscription') ?></p>
-      <h2 id="expired-account-title"><?= h($title) ?></h2>
-      <p class="welcome-lead"><?= h($lead) ?></p>
-      <p class="welcome-help">You can subscribe even in installments - pay part now and we activate only the time that matches what you paid.</p>
-      <?php if (!$graceUsed): ?>
-      <p class="welcome-help">Call <?= h($phones) ?> or write <?= h(product_email()) ?>.</p>
-      <?php endif; ?>
-      <div class="welcome-actions">
-        <a class="btn" href="<?= h($subscribeHref) ?>" target="_blank" rel="noopener"><?= icon('whatsapp', 16) ?>Subscribe</a>
+  <div class="expired-gate" role="dialog" aria-modal="true" aria-labelledby="expired-account-title">
+    <div class="expired-gate-card">
+      <header class="expired-gate-head">
+        <?= icon('alert', 18) ?>
+        <h2 id="expired-account-title"><?= h($title) ?></h2>
+      </header>
+      <div class="expired-gate-body">
+        <p>Your account has expired.</p>
+        <p><strong>Reason:</strong> <?= h($reason) ?></p>
+        <p>Subscribe to continue using your desk. You can pay in installments - choose fewer days now and renew again later.</p>
+
+        <div class="expired-gate-options">
+          <section class="expired-gate-option">
+            <h3>1. Call admin</h3>
+            <p>Reach support at <a href="tel:+<?= h(phone_digits($adminPhone)) ?>"><strong><?= h($adminPhone) ?></strong></a> for help renewing.</p>
+            <div class="expired-gate-inline">
+              <a class="btn" href="tel:+<?= h(phone_digits($adminPhone)) ?>"><?= icon('phone', 16) ?>Call</a>
+              <a class="btn ghost" href="<?= h($wa) ?>" target="_blank" rel="noopener"><?= icon('whatsapp', 16) ?>WhatsApp</a>
+            </div>
+          </section>
+
+          <section class="expired-gate-option">
+            <h3>2. Pay with Pesapal</h3>
+            <p>Pay online and the system renews this desk automatically for the days you select.</p>
+            <p class="expired-gate-merchant">Payment is received by <strong><?= h($merchant) ?></strong> (Pesapal merchant for Vellisys).</p>
+            <?php if ($quotes): ?>
+            <form method="post" class="expired-gate-pay">
+              <?= csrf_field() ?>
+              <input type="hidden" name="action" value="start_renewal_pay">
+              <label for="renew_days">Subscribe for</label>
+              <select id="renew_days" name="renew_days" required>
+                <?php foreach ($quotes as $d => $q): ?>
+                  <option value="<?= (int) $d ?>"<?= (int) $d === $defaultDays ? ' selected' : '' ?>>
+                    <?= (int) $d ?> days · <?= h(money((float) $q['amount'], (string) $q['currency'])) ?>
+                  </option>
+                <?php endforeach; ?>
+              </select>
+              <button class="btn" type="submit"><?= icon('wallet', 16) ?>Pay and renew</button>
+            </form>
+            <?php else: ?>
+              <p class="expired-gate-merchant">Payment options are unavailable. Please call <?= h($adminPhone) ?>.</p>
+            <?php endif; ?>
+          </section>
+        </div>
+
+        <?php if (!$graceUsed): ?>
+          <p><strong>Need a short bridge?</strong> You may request 2 days once while you arrange payment.</p>
+        <?php else: ?>
+          <p><strong>Account expired.</strong> Subscribe to continue.</p>
+        <?php endif; ?>
+      </div>
+      <footer class="expired-gate-foot">
         <?php if (!$graceUsed): ?>
         <form method="post">
           <?= csrf_field() ?>
@@ -6532,8 +6895,8 @@ function render_expired_account_pop(array $user): void
           <button class="btn ghost" type="submit"><?= icon('calendar', 16) ?>Request for 2 days</button>
         </form>
         <?php endif; ?>
-        <a class="btn ghost" href="<?= h(url('logout.php')) ?>"><?= icon('logout', 16) ?>Sign out</a>
-      </div>
+        <a class="btn ghost" href="<?= h(url('logout.php')) ?>"><?= icon('logout', 16) ?>Log out</a>
+      </footer>
     </div>
   </div>
     <?php
