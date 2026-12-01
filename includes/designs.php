@@ -2194,6 +2194,7 @@ function render_sheet_thermal_minimal(array $d): void
     $kind = (string) ($doc['kind'] ?? '');
     $notes = trim((string) ($doc['notes'] ?? ''));
     $isTill = $kind === 'receipt' || str_starts_with($notes, 'Sale');
+    $heading = $isTill ? 'Receipt' : (string) $d['heading'];
     $slip = $doc;
     if ($kind === 'receipt') {
         $relatedId = (int) ($doc['related_id'] ?? 0);
@@ -2258,15 +2259,14 @@ function render_sheet_thermal_minimal(array $d): void
       <p>Tel no. <?= sheet_brand_strong($phone) ?></p>
     <?php endif; ?>
   </header>
+  <p class="thermal-kind"><?= h($heading) ?></p>
   <?php if ($doc['status'] === 'void'): ?><p class="d-void">VOID</p><?php endif; ?>
   <div class="thermal-meta-block">
     <p>Receipt no: <?= h((string) ($doc['number'] ?? '')) ?></p>
-    <p>
-      Date: <?= h(format_date($doc['date'] ?? null)) ?>
-      <?php if ($timeStr !== ''): ?>
-        &nbsp;&nbsp;Time: <?= h($timeStr) ?>
-      <?php endif; ?>
-    </p>
+    <p>Date: <?= h(format_date($doc['date'] ?? null)) ?></p>
+    <?php if ($timeStr !== ''): ?>
+      <p>Time: <?= h($timeStr) ?></p>
+    <?php endif; ?>
     <p>M/S: <?= h($party !== '' ? $party : '………………') ?></p>
   </div>
   <?php if ($kind === 'letter'): ?>
@@ -2320,7 +2320,7 @@ function render_sheet_thermal_minimal(array $d): void
       <?php endif; ?>
       <div class="thermal-total"><span>Total</span><b><?= h(money($d['total'], $d['cur'])) ?></b></div>
       <?php if ($isTill || $kind === 'receipt' || $kind === 'invoice'): ?>
-        <div><span>Total amount paid</span><b><?= h(money($paid, $d['cur'])) ?></b></div>
+        <div><span>Amount received</span><b><?= h(money($paid, $d['cur'])) ?></b></div>
         <div><span>Balance</span><b><?= h(money($due, $d['cur'])) ?></b></div>
       <?php endif; ?>
     </div>
