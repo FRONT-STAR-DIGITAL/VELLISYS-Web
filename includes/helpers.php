@@ -6499,6 +6499,36 @@ function apply_company_renewal_payment(array $order): array
     if (function_exists('desk_notify_fee_payment')) {
         desk_notify_fee_payment($cid, $amount, $currency !== '' ? $currency : 'UGX', $fresh);
     }
+    // Vellisys payment receipt to the company / payer after Pesapal renews access.
+    if (function_exists('send_payment_receipt')) {
+        try {
+            $receipt = send_payment_receipt(
+                $fresh,
+                ['id' => 0],
+                $amount,
+                [
+                    'email' => (string) ($order['email'] ?? ''),
+                    'name' => (string) ($order['name'] ?? ''),
+                ]
+            );
+            if (empty($receipt['ok']) && empty($receipt['status']) && function_exists('notify_platform')) {
+                notify_platform(
+                    'Renewal receipt missing: ' . trim((string) ($co['name'] ?? 'Company')),
+                    '<p style="margin:0">Pesapal renewal for <strong>' . h((string) ($co['name'] ?? '')) . '</strong> succeeded, but the payment receipt was not emailed: '
+                        . h((string) ($receipt['error'] ?? 'no contact email')) . '.</p>',
+                    'Renewal receipt not emailed for ' . (string) ($co['name'] ?? '') . '.'
+                );
+            }
+        } catch (Throwable $e) {
+            if (function_exists('notify_platform')) {
+                notify_platform(
+                    'Renewal receipt error: ' . trim((string) ($co['name'] ?? 'Company')),
+                    '<p style="margin:0">Pesapal renewal succeeded; receipt email failed: ' . h($e->getMessage()) . '.</p>',
+                    'Renewal receipt email failed for ' . (string) ($co['name'] ?? '') . '.'
+                );
+            }
+        }
+    }
     if (function_exists('current_company')) {
         current_company(true);
     }

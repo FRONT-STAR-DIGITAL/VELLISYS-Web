@@ -1970,7 +1970,15 @@ function payment_receipt_copy(array $company, array $contact, array $members = [
     ];
 }
 
-function send_payment_receipt(array $company, array $user): array
+/**
+ * Email the Vellisys payment receipt to the company contact.
+ * $thisPayment highlights the instalment just taken (Pesapal renewal / partial fee).
+ * $fallbackContact (email/name) is used when stationery and desk logins have no mailbox.
+ *
+ * @param array{id?:int|string} $user
+ * @param array{email?:string,name?:string}|null $fallbackContact
+ */
+function send_payment_receipt(array $company, array $user, float $thisPayment = 0.0, ?array $fallbackContact = null): array
 {
     $id = (int) ($company['id'] ?? 0);
     if (!company_expires_on($company)) {
@@ -1979,16 +1987,29 @@ function send_payment_receipt(array $company, array $user): array
     $brand = $id ? (branding_for($id) ?: []) : [];
     $members = $id ? db_all('SELECT id, name, email FROM users WHERE company_id = ? ORDER BY id', 'i', [$id]) : [];
     $contact = company_notice_email($id, $brand, $members);
+    if (($contact['email'] === '' || !filter_var($contact['email'], FILTER_VALIDATE_EMAIL)) && is_array($fallbackContact)) {
+        $fbEmail = strtolower(trim((string) ($fallbackContact['email'] ?? '')));
+        $fbName = trim((string) ($fallbackContact['name'] ?? ''));
+        if ($fbEmail !== '' && filter_var($fbEmail, FILTER_VALIDATE_EMAIL)) {
+            $contact = [
+                'email' => $fbEmail,
+                'name' => $fbName !== '' ? $fbName : (string) ($contact['name'] ?? 'the team'),
+            ];
+        }
+    }
     if ($contact['email'] === '' || !filter_var($contact['email'], FILTER_VALIDATE_EMAIL)) {
         return ['ok' => false, 'error' => 'No email on file for this company. Add a public email on stationery or a desk login.', 'contact' => $contact];
     }
-    $copy = payment_receipt_copy($company, $contact, $members);
+    $copy = payment_receipt_copy($company, $contact, $members, max(0.0, $thisPayment));
     $sent = send_platform_email($contact['email'], $copy['subject'], $copy['html'], $copy['text'], (int) ($user['id'] ?? 0));
     $status = !empty($sent['ok']) ? 'sent' : 'queued';
+    $amountLine = $thisPayment > 0.009
+        ? money($thisPayment, company_fee_currency($company))
+        : money(company_fee_paid($company) > 0 ? company_fee_paid($company) : company_fee_amount($company), company_fee_currency($company));
     notify_platform(
         'Payment receipt: ' . ($company['name'] ?? ''),
         '<p style="margin:0">A payment receipt for <strong>' . h($company['name'] ?? '') . '</strong> was ' . h($status) . ' to ' . h($contact['email']) . ' from ' . h(product_email()) . '.</p>'
-            . '<p style="margin:8px 0 0">Amount ' . h(money(company_fee_paid($company) > 0 ? company_fee_paid($company) : company_fee_amount($company), company_fee_currency($company)))
+            . '<p style="margin:8px 0 0">Amount ' . h($amountLine)
             . ' · Term ' . h(format_date((string) ($company['paid_from'] ?? ''))) . ' to ' . h(format_date((string) ($company['expires_at'] ?? ''))) . '.</p>',
         'Payment receipt for ' . ($company['name'] ?? '') . ' to ' . $contact['email'] . ' (' . $status . ').',
         $contact['email'],
