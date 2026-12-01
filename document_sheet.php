@@ -21,7 +21,7 @@ if (strtolower((string) ($doc['status'] ?? '')) === 'void') {
 $brand = branding();
 require_once ROOT_PATH . '/includes/designs.php';
 $templateKey = doc_template_key($doc);
-$thermal = $templateKey === 'thermal'
+$thermal = (function_exists('doc_template_is_thermal') ? doc_template_is_thermal($doc) : $templateKey === 'thermal')
     && ($doc['kind'] ?? '') !== 'custom'
     && ($doc['kind'] ?? '') !== 'expense';
 $trade = $templateKey === 'trade'

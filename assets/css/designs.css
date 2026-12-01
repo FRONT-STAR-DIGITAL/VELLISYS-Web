@@ -1042,6 +1042,34 @@
 }
 .mini-thermal::before { content: ""; position: absolute; left: 18%; right: 18%; top: 10px; height: 8px; background: var(--brand); }
 .mini-thermal::after { content: ""; position: absolute; left: 14%; right: 14%; top: 26px; bottom: 12px; border-top: 1px dashed #bbb; border-bottom: 1px dashed #bbb; }
+.mini-thermal_minimal {
+  width: 42%;
+  height: 96px;
+  margin: 8px auto;
+  background: #fff;
+  border: 1px dashed #888;
+  border-radius: 3px;
+}
+/* Text-only slip preview: thin rules, no brand bar (no logo). */
+.mini-thermal_minimal::before {
+  content: "";
+  position: absolute;
+  left: 16%;
+  right: 16%;
+  top: 14px;
+  height: 3px;
+  background: #222;
+}
+.mini-thermal_minimal::after {
+  content: "";
+  position: absolute;
+  left: 14%;
+  right: 14%;
+  top: 28px;
+  bottom: 14px;
+  border-top: 1px solid #bbb;
+  border-bottom: 1px solid #bbb;
+}
 .mini-booklet { background: #fff; }
 .mini-booklet::before {
   content: "";
@@ -1309,6 +1337,47 @@ body.print-thermal[data-thermal-mm="80"] .thermal-head .d-logo.xs {
   line-height: 1.3;
   color: #000;
   font-weight: 600;
+}
+/* Minimal till slip: no logo, plain meta block (Receipt no / Date / Time / M/S). */
+.sheet-thermal-minimal .thermal-head-minimal {
+  margin-bottom: 4px;
+}
+.sheet-thermal-minimal .thermal-head-minimal strong {
+  font-size: 13px;
+  text-transform: none;
+  letter-spacing: 0;
+}
+.thermal-meta-block {
+  text-align: left;
+  font-size: 11px;
+  line-height: 1.35;
+  margin: 4px 0 6px;
+  font-weight: 600;
+  color: #000;
+  border-top: 1px dashed #000;
+  border-bottom: 1px dashed #000;
+  padding: 4px 0;
+}
+.thermal-meta-block p {
+  margin: 1px 0;
+  font-weight: 600;
+  color: #000;
+}
+.d-lines.thermal-lines-minimal th:nth-child(1),
+.d-lines.thermal-lines-minimal td:nth-child(1) { width: auto; }
+.d-lines.thermal-lines-minimal th:nth-child(2),
+.d-lines.thermal-lines-minimal td:nth-child(2) { width: 12%; }
+.d-lines.thermal-lines-minimal th:nth-child(3),
+.d-lines.thermal-lines-minimal td:nth-child(3) { width: 22%; }
+.d-lines.thermal-lines-minimal th:nth-child(4),
+.d-lines.thermal-lines-minimal td:nth-child(4) { width: 22%; }
+.invoice-sheet.sheet-thermal-minimal[data-thermal-mm="58"] .thermal-head-minimal strong,
+body.print-thermal[data-thermal-mm="58"] .invoice-sheet.sheet-thermal-minimal .thermal-head-minimal strong {
+  font-size: 12px;
+}
+.invoice-sheet.sheet-thermal-minimal[data-thermal-mm="58"] .thermal-meta-block,
+body.print-thermal[data-thermal-mm="58"] .invoice-sheet.sheet-thermal-minimal .thermal-meta-block {
+  font-size: 10px;
 }
 .thermal-to > span {
   display: block;

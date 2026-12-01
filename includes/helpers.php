@@ -508,6 +508,10 @@ function doc_templates(): array
             'name' => 'Thermal roll',
             'blurb' => 'Narrow receipt for a thermal printer (58mm pocket Bluetooth or 80mm counter). Prints as a roll, not A4.',
         ],
+        'thermal_minimal' => [
+            'name' => 'Thermal minimal',
+            'blurb' => 'Plain till slip: company, location, tels, receipt no, date/time, M/S, items, totals. No logo. 58mm or 80mm roll.',
+        ],
         'booklet' => [
             'name' => 'Counter booklet',
             'blurb' => 'Receipt-book slip on one sheet. Dotted fill-in lines, no item table. Prints your To fields.',
@@ -552,6 +556,15 @@ function doc_template_default_for_kind(string $kind, ?array $brand = null): stri
         }
     }
     return doc_template_overall($brand);
+}
+
+/** True for any thermal roll layout (logo or minimal). */
+function doc_template_is_thermal(?array $doc = null): bool
+{
+    $key = function_exists('doc_template_key')
+        ? doc_template_key($doc)
+        : strtolower(trim((string) ($doc['doc_template'] ?? '')));
+    return $key === 'thermal' || $key === 'thermal_minimal';
 }
 
 function doc_template_key(?array $doc = null): string
@@ -2661,6 +2674,21 @@ function format_date(?string $iso): string
         }
     }
     return $dt->format('j M Y');
+}
+
+/** Clock time from a datetime string (e.g. document created_at). */
+function format_time(?string $iso): string
+{
+    if (!$iso) {
+        return '';
+    }
+    $raw = trim($iso);
+    try {
+        $dt = new DateTime($raw);
+    } catch (Throwable $e) {
+        return '';
+    }
+    return $dt->format('H:i');
 }
 
 function csv_date(?string $iso): string

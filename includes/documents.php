@@ -2124,7 +2124,9 @@ function document_authenticity_html(array $brand, array $doc): string
         return '';
     }
     $verifyUrl = document_verify_url($doc);
-    $isThermal = function_exists('doc_template_key') && doc_template_key($doc) === 'thermal';
+    $isThermal = function_exists('doc_template_is_thermal')
+        ? doc_template_is_thermal($doc)
+        : (function_exists('doc_template_key') && doc_template_key($doc) === 'thermal');
     // Oversized hard-ink bitmap + short URL → thick modules that survive thermal print.
     $qr = document_qr_img_src($verifyUrl, $isThermal ? 400 : 280);
     // Thermal QR is ~3/4 of the previous 104px print size.
@@ -2472,7 +2474,7 @@ function document_sheet_print_html(array $doc): string
     }
     $brand = branding_for($cid > 0 ? $cid : current_company_id());
     $templateKey = doc_template_key($doc);
-    $thermal = $templateKey === 'thermal'
+    $thermal = (function_exists('doc_template_is_thermal') ? doc_template_is_thermal($doc) : $templateKey === 'thermal')
         && ($doc['kind'] ?? '') !== 'custom'
         && ($doc['kind'] ?? '') !== 'expense';
     $trade = $templateKey === 'trade'
@@ -3067,7 +3069,9 @@ function send_document_download(array $doc, ?string $fallbackUrl = null): void
 function document_print_as_html(array $doc): bool
 {
     $kind = (string) ($doc['kind'] ?? '');
-    $thermal = doc_template_key($doc) === 'thermal'
+    $thermal = (function_exists('doc_template_is_thermal')
+            ? doc_template_is_thermal($doc)
+            : doc_template_key($doc) === 'thermal')
         && $kind !== 'custom'
         && $kind !== 'expense';
     $ua = (string) ($_SERVER['HTTP_USER_AGENT'] ?? '');

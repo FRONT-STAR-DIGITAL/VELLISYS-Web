@@ -783,7 +783,7 @@ function inject_sheet_watermark(string $html, array $d, array $doc): string
     if (($doc['kind'] ?? '') === 'letter') {
         $html = preg_replace('/class="([^"]*invoice-sheet[^"]*)"/', 'class="$1 is-letter"', $html, 1) ?? $html;
     }
-    if (doc_template_key($doc) === 'thermal') {
+    if (function_exists('doc_template_is_thermal') ? doc_template_is_thermal($doc) : doc_template_key($doc) === 'thermal') {
         return $html;
     }
     if (!sheet_uses_watermark($doc)) {
@@ -878,7 +878,9 @@ function render_print_document_page(array $doc, bool $pdf = false): void
 {
     $brand = branding();
     $templateKey = doc_template_key($doc);
-    $thermal = $templateKey === 'thermal' && ($doc['kind'] ?? '') !== 'custom' && ($doc['kind'] ?? '') !== 'expense';
+    $thermal = (function_exists('doc_template_is_thermal') ? doc_template_is_thermal($doc) : $templateKey === 'thermal')
+        && ($doc['kind'] ?? '') !== 'custom'
+        && ($doc['kind'] ?? '') !== 'expense';
     $trade = $templateKey === 'trade' && ($doc['kind'] ?? '') !== 'custom' && ($doc['kind'] ?? '') !== 'expense';
     $thermalMm = $thermal && function_exists('brand_thermal_width_mm')
         ? brand_thermal_width_mm($brand)
@@ -2181,6 +2183,158 @@ function render_sheet_thermal(array $d): void
 }
 
 /**
+ * Plain market till slip: company / location / tels, receipt meta, M/S, items, totals.
+ * No logo, no kind banner, no signature - matches handwritten counter pads.
+ */
+function render_sheet_thermal_minimal(array $d): void
+{
+    $brand = $d['brand'];
+    $doc = $d['doc'];
+    $qtyOnly = in_array(($doc['kind'] ?? ''), ['delivery', 'return_note'], true);
+    $kind = (string) ($doc['kind'] ?? '');
+    $notes = trim((string) ($doc['notes'] ?? ''));
+    $isTill = $kind === 'receipt' || str_starts_with($notes, 'Sale');
+    $slip = $doc;
+    if ($kind === 'receipt') {
+        $relatedId = (int) ($doc['related_id'] ?? 0);
+        if ($relatedId > 0) {
+            $inv = load_document($relatedId);
+            if ($inv && ($inv['kind'] ?? '') === 'invoice' && !empty($inv['items'])) {
+                $slip = $inv;
+                $d['net'] = doc_subtotal($inv['items']);
+                $d['vat'] = doc_vat($inv['items'], (float) ($inv['vat_rate'] ?? 0));
+                $d['total'] = $d['net'] + $d['vat'];
+                $d['show_vat'] = doc_shows_vat($inv);
+                $d['cur'] = doc_currency($inv);
+            }
+        }
+    }
+    $paid = (float) ($doc['kind'] === 'receipt'
+        ? (($doc['settlement']['received'] ?? $doc['allocated_amount'] ?? $d['total']))
+        : ($doc['paid'] ?? 0));
+    if ($kind === 'invoice' && $paid <= 0 && !empty($d['paid'])) {
+        $paid = (float) $d['paid'];
+    }
+    $due = $kind === 'receipt'
+        ? sheet_due_amount($d)
+        : max(0, round((float) $d['total'] - $paid, 2));
+    $comment = (string) ($d['comments'] ?? '');
+    if ($isTill && $notes !== '' && strncasecmp($notes, 'Sale', 4) === 0) {
+        $comment = trim((string) ($brand['receipt_comments'] ?? ''));
+    }
+    if (trim($comment) === '' && $isTill) {
+        $comment = 'Goods once sold aren\'t returnable';
+    }
+    $location = trim((string) ($brand['city'] ?? ''));
+    if ($location === '') {
+        $location = trim((string) ($brand['address'] ?? ''));
+    }
+    $phone = trim((string) ($brand['phone'] ?? ''));
+    $party = trim((string) ($doc['party_name'] ?? ''));
+    $when = (string) ($doc['created_at'] ?? $doc['updated_at'] ?? $doc['date'] ?? '');
+    $timeStr = function_exists('format_time') ? format_time($when) : '';
+    $thermalMmSheet = function_exists('brand_thermal_width_mm')
+        ? brand_thermal_width_mm($brand)
+        : 58;
+    $thanksRaw = trim((string) ($brand['thanks_message'] ?? ''));
+    if ($thanksRaw !== '') {
+        $thanks = function_exists('brand_thanks_message')
+            ? brand_thanks_message($brand)
+            : $thanksRaw;
+    } else {
+        $name = trim((string) ($brand['name'] ?? ''));
+        $thanks = $name !== ''
+            ? ('Thanks for choosing ' . $name)
+            : 'Thanks for choosing us';
+    }
+    ?>
+<article class="invoice-sheet sheet-thermal sheet-thermal-minimal" data-thermal-mm="<?= (int) $thermalMmSheet ?>" style="<?= h($d['vars']) ?>">
+  <header class="thermal-head thermal-head-minimal">
+    <strong class="sheet-brand-strong"><?= h($brand['name']) ?></strong>
+    <?php if ($location !== ''): ?>
+      <p>Location: <?= sheet_brand_strong($location) ?></p>
+    <?php endif; ?>
+    <?php if ($phone !== ''): ?>
+      <p>Tel no. <?= sheet_brand_strong($phone) ?></p>
+    <?php endif; ?>
+  </header>
+  <?php if ($doc['status'] === 'void'): ?><p class="d-void">VOID</p><?php endif; ?>
+  <div class="thermal-meta-block">
+    <p>Receipt no: <?= h((string) ($doc['number'] ?? '')) ?></p>
+    <p>
+      Date: <?= h(format_date($doc['date'] ?? null)) ?>
+      <?php if ($timeStr !== ''): ?>
+        &nbsp;&nbsp;Time: <?= h($timeStr) ?>
+      <?php endif; ?>
+    </p>
+    <p>M/S: <?= h($party !== '' ? $party : '………………') ?></p>
+  </div>
+  <?php if ($kind === 'letter'): ?>
+    <?php render_letter_subject($doc); ?>
+    <?php render_letter_body($doc); ?>
+  <?php else: ?>
+    <?php
+    $items = $slip['items'] ?? [];
+    $cur = $d['cur'] ?? doc_currency($slip);
+    $showMoney = kind_shows_money($slip['kind'] ?? $kind) && !$qtyOnly;
+    ?>
+    <table class="d-lines thermal-lines thermal-lines-minimal">
+      <thead>
+        <tr>
+          <th>Item</th>
+          <th class="c">Qty</th>
+          <?php if ($showMoney): ?>
+            <th class="r">Unit price</th>
+            <th class="r">Total</th>
+          <?php endif; ?>
+        </tr>
+      </thead>
+      <tbody>
+        <?php if ($items === []): ?>
+          <tr>
+            <td>&nbsp;</td>
+            <td class="c">&nbsp;</td>
+            <?php if ($showMoney): ?>
+              <td class="r">&nbsp;</td>
+              <td class="r">&nbsp;</td>
+            <?php endif; ?>
+          </tr>
+        <?php else: ?>
+          <?php foreach ($items as $item): ?>
+            <tr>
+              <td class="desc"><span class="item"><?= h(line_item_name($item)) ?></span></td>
+              <td class="c"><?= h(format_qty($item['qty'] ?? 0)) ?></td>
+              <?php if ($showMoney): ?>
+                <td class="r"><?= h(money((float) ($item['rate'] ?? 0), $cur)) ?></td>
+                <td class="r"><?= h(money(line_amount($item), $cur)) ?></td>
+              <?php endif; ?>
+            </tr>
+          <?php endforeach; ?>
+        <?php endif; ?>
+      </tbody>
+    </table>
+    <?php if ($showMoney): ?>
+    <div class="thermal-sums">
+      <?php if (!empty($d['show_vat'])): ?>
+        <div><span><?= h($d['tax_label']) ?></span><b><?= h(money($d['vat'], $d['cur'])) ?></b></div>
+      <?php endif; ?>
+      <div class="thermal-total"><span>Total</span><b><?= h(money($d['total'], $d['cur'])) ?></b></div>
+      <?php if ($isTill || $kind === 'receipt' || $kind === 'invoice'): ?>
+        <div><span>Total amount paid</span><b><?= h(money($paid, $d['cur'])) ?></b></div>
+        <div><span>Balance</span><b><?= h(money($due, $d['cur'])) ?></b></div>
+      <?php endif; ?>
+    </div>
+    <?php endif; ?>
+    <?php if (trim($comment) !== ''): ?>
+      <p class="thermal-note"><?= h($comment) ?></p>
+    <?php endif; ?>
+  <?php endif; ?>
+  <p class="thermal-thanks"><?= h($thanks) ?></p>
+</article>
+<?php
+}
+
+/**
  * PARTICULARS cell for Trade Document: item name, description, and any custom line fields.
  * Companies that rename/replace the Item column with a custom field still print here.
  */
@@ -2524,6 +2678,7 @@ function render_sheet(array $brand, array $doc): void
             'frame' => render_sheet_frame($d),
             'inset' => render_sheet_inset($d),
             'thermal' => render_sheet_thermal($d),
+            'thermal_minimal' => render_sheet_thermal_minimal($d),
             'booklet' => render_sheet_booklet($d),
             'chit' => render_sheet_chit($d),
             'trade' => render_sheet_trade($d),

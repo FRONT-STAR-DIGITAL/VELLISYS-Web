@@ -920,7 +920,7 @@ layout_start('Settings', $user);
 
     <section class="card settings-card" id="templates">
       <h2><?= icon('palette') ?>Document designs</h2>
-      <p class="lede">Layouts on white paper with black type and your brand colours. The overall design below is the company default for every sheet. You can then set quotations, invoices and receipts to their own layouts - for example Folio bar on quotations and Thermal roll on receipts - without one choice rewriting the others. Existing documents keep the design already saved on them; new ones pick up these defaults. On small screens A4 pages are scaled to fit. Thermal roll is a narrow receipt for a kitchen or Bluetooth shop printer - pick 58&nbsp;mm or 80&nbsp;mm below so the slip fills the paper.</p>
+      <p class="lede">Layouts on white paper with black type and your brand colours. The overall design below is the company default for every sheet. You can then set quotations, invoices and receipts to their own layouts - for example Folio bar on quotations and Thermal roll on receipts - without one choice rewriting the others. Existing documents keep the design already saved on them; new ones pick up these defaults. On small screens A4 pages are scaled to fit. Thermal roll and Thermal minimal are narrow receipts for a kitchen or Bluetooth shop printer - pick 58&nbsp;mm or 80&nbsp;mm below so the slip fills the paper. Thermal minimal is text-only (no logo on top).</p>
       <?php
         $thermalMm = function_exists('brand_thermal_width_mm') ? brand_thermal_width_mm($b) : 58;
       ?>
