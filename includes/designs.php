@@ -2238,16 +2238,20 @@ function render_sheet_thermal_minimal(array $d): void
         ? brand_thermal_width_mm($brand)
         : 58;
     $thanksRaw = trim((string) ($brand['thanks_message'] ?? ''));
-    if ($thanksRaw !== '') {
+    if ($thanksRaw !== '' && strcasecmp($thanksRaw, 'Thank you') !== 0) {
         $thanks = function_exists('brand_thanks_message')
             ? brand_thanks_message($brand)
             : $thanksRaw;
     } else {
-        $name = trim((string) ($brand['name'] ?? ''));
-        $thanks = $name !== ''
-            ? ('Thanks for choosing ' . $name)
-            : 'Thanks for choosing us';
+        $thanks = 'Thank you for choosing Us';
     }
+    $fmtBare = static function ($amount, string $cur): string {
+        $n = (float) $amount;
+        $dec = function_exists('money_display_decimals')
+            ? money_display_decimals($n, $cur)
+            : (abs($n - round($n)) < 0.0000001 ? 0 : 2);
+        return number_format($n, $dec, '.', ',');
+    };
     ?>
 <article class="invoice-sheet sheet-thermal sheet-thermal-minimal" data-thermal-mm="<?= (int) $thermalMmSheet ?>" style="<?= h($d['vars']) ?>">
   <header class="thermal-head thermal-head-minimal">
@@ -2275,7 +2279,7 @@ function render_sheet_thermal_minimal(array $d): void
   <?php else: ?>
     <?php
     $items = $slip['items'] ?? [];
-    $cur = $d['cur'] ?? doc_currency($slip);
+    $cur = (string) ($d['cur'] ?? doc_currency($slip));
     $showMoney = kind_shows_money($slip['kind'] ?? $kind) && !$qtyOnly;
     ?>
     <table class="d-lines thermal-lines thermal-lines-minimal">
@@ -2284,8 +2288,8 @@ function render_sheet_thermal_minimal(array $d): void
           <th>Item</th>
           <th class="c">Qty</th>
           <?php if ($showMoney): ?>
-            <th class="r">Unit price</th>
-            <th class="r">Total</th>
+            <th class="r">Unit price (<?= h($cur) ?>)</th>
+            <th class="r">Total (<?= h($cur) ?>)</th>
           <?php endif; ?>
         </tr>
       </thead>
@@ -2305,8 +2309,8 @@ function render_sheet_thermal_minimal(array $d): void
               <td class="desc"><span class="item"><?= h(line_item_name($item)) ?></span></td>
               <td class="c"><?= h(format_qty($item['qty'] ?? 0)) ?></td>
               <?php if ($showMoney): ?>
-                <td class="r"><?= h(money((float) ($item['rate'] ?? 0), $cur)) ?></td>
-                <td class="r"><?= h(money(line_amount($item), $cur)) ?></td>
+                <td class="r"><?= h($fmtBare($item['rate'] ?? 0, $cur)) ?></td>
+                <td class="r"><?= h($fmtBare(line_amount($item), $cur)) ?></td>
               <?php endif; ?>
             </tr>
           <?php endforeach; ?>
@@ -2316,12 +2320,12 @@ function render_sheet_thermal_minimal(array $d): void
     <?php if ($showMoney): ?>
     <div class="thermal-sums">
       <?php if (!empty($d['show_vat'])): ?>
-        <div><span><?= h($d['tax_label']) ?></span><b><?= h(money($d['vat'], $d['cur'])) ?></b></div>
+        <div><span><?= h($d['tax_label']) ?> (<?= h($cur) ?>)</span><b><?= h($fmtBare($d['vat'], $cur)) ?></b></div>
       <?php endif; ?>
-      <div class="thermal-total"><span>Total</span><b><?= h(money($d['total'], $d['cur'])) ?></b></div>
+      <div class="thermal-total"><span>Total (<?= h($cur) ?>)</span><b><?= h($fmtBare($d['total'], $cur)) ?></b></div>
       <?php if ($isTill || $kind === 'receipt' || $kind === 'invoice'): ?>
-        <div><span>Amount received</span><b><?= h(money($paid, $d['cur'])) ?></b></div>
-        <div><span>Balance</span><b><?= h(money($due, $d['cur'])) ?></b></div>
+        <div><span>Amount received</span><b><?= h($fmtBare($paid, $cur)) ?></b></div>
+        <div><span>Balance</span><b><?= h($fmtBare($due, $cur)) ?></b></div>
       <?php endif; ?>
     </div>
     <?php endif; ?>

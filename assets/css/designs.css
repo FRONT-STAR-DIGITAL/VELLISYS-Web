@@ -1446,10 +1446,10 @@ body.print-thermal[data-thermal-mm="58"] .invoice-sheet.sheet-thermal-minimal {
   font-weight: 400;
   color: #000;
 }
-/* Override serial-width rules: first col is Item, not No. */
+/* Override serial-width rules: first col is Item, not No. Bare figures (no UGX). */
 .d-lines.thermal-lines.thermal-lines-minimal th:nth-child(1),
 .d-lines.thermal-lines.thermal-lines-minimal td:nth-child(1) {
-  width: 42% !important;
+  width: 38% !important;
   max-width: none;
 }
 .d-lines.thermal-lines.thermal-lines-minimal th:nth-child(2),
@@ -1458,11 +1458,11 @@ body.print-thermal[data-thermal-mm="58"] .invoice-sheet.sheet-thermal-minimal {
 }
 .d-lines.thermal-lines.thermal-lines-minimal th:nth-child(3),
 .d-lines.thermal-lines.thermal-lines-minimal td:nth-child(3) {
-  width: 24% !important;
+  width: 26% !important;
 }
 .d-lines.thermal-lines.thermal-lines-minimal th:nth-child(4),
 .d-lines.thermal-lines.thermal-lines-minimal td:nth-child(4) {
-  width: 24% !important;
+  width: 26% !important;
 }
 .d-lines.thermal-lines.thermal-lines-minimal {
   font-size: 9.5px;
@@ -1471,9 +1471,17 @@ body.print-thermal[data-thermal-mm="58"] .invoice-sheet.sheet-thermal-minimal {
 }
 .d-lines.thermal-lines.thermal-lines-minimal th,
 .d-lines.thermal-lines.thermal-lines-minimal td {
-  padding: 2px 1px;
+  padding: 2px 2px;
   font-weight: 400;
   border-bottom: 1px solid #000;
+  vertical-align: top;
+}
+.d-lines.thermal-lines.thermal-lines-minimal th {
+  font-size: 8.5px;
+  line-height: 1.15;
+  white-space: normal;
+  overflow-wrap: break-word;
+  word-break: normal;
 }
 .d-lines.thermal-lines.thermal-lines-minimal tbody tr:last-child td {
   border-bottom: 0;
@@ -1486,10 +1494,14 @@ body.print-thermal[data-thermal-mm="58"] .invoice-sheet.sheet-thermal-minimal {
 .d-lines.thermal-lines.thermal-lines-minimal .item {
   font-weight: 500;
 }
-.d-lines.thermal-lines.thermal-lines-minimal td.r,
-.d-lines.thermal-lines.thermal-lines-minimal th.r {
+.d-lines.thermal-lines.thermal-lines-minimal td.r {
   font-weight: 500;
   white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.d-lines.thermal-lines.thermal-lines-minimal th.r {
+  font-weight: 700;
+  white-space: normal;
 }
 .sheet-thermal-minimal .thermal-sums {
   border-top: 0;
