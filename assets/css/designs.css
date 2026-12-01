@@ -1454,7 +1454,8 @@ body.print-thermal[data-thermal-mm="58"] .invoice-sheet.sheet-thermal-minimal {
 }
 .d-lines.thermal-lines.thermal-lines-minimal th:nth-child(2),
 .d-lines.thermal-lines.thermal-lines-minimal td:nth-child(2) {
-  width: 10% !important;
+  width: 12% !important;
+  white-space: nowrap;
 }
 .d-lines.thermal-lines.thermal-lines-minimal th:nth-child(3),
 .d-lines.thermal-lines.thermal-lines-minimal td:nth-child(3) {
