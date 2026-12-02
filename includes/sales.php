@@ -2208,10 +2208,17 @@ function sales_expiring_companies_for_agent(int $agentId): array
         }
         $out[] = $c;
     }
+    // Match admin Expiring: still-active “soon” desks first (soonest first),
+    // then expired (newest expiry first) so old lapses don’t bury renewals.
     usort($out, static function (array $a, array $b): int {
+        $aExpired = company_expiry_state($a) === 'expired' ? 1 : 0;
+        $bExpired = company_expiry_state($b) === 'expired' ? 1 : 0;
+        if ($aExpired !== $bExpired) {
+            return $aExpired <=> $bExpired;
+        }
         $ae = (string) ($a['expires_at'] ?? '');
         $be = (string) ($b['expires_at'] ?? '');
-        $cmp = strcmp($ae, $be);
+        $cmp = $aExpired === 1 ? strcmp($be, $ae) : strcmp($ae, $be);
         if ($cmp !== 0) {
             return $cmp;
         }
