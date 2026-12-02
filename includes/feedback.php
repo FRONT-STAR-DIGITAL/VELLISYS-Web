@@ -33,6 +33,77 @@ function desk_feedback_save(array $fields, int $companyId, int $userId): array
     return ['ok' => true, 'id' => (int) $id];
 }
 
+/** Desk user who should receive platform Feedback outreach (prefer company admin). */
+function desk_feedback_recipient_user(int $companyId): ?array
+{
+    if ($companyId < 1) {
+        return null;
+    }
+    $admin = db_one(
+        "SELECT id, name, email FROM users
+         WHERE company_id = ? AND role = 'admin'
+           AND COALESCE(status, 'live') <> 'suspended'
+         ORDER BY id ASC LIMIT 1",
+        'i',
+        [$companyId]
+    );
+    if ($admin) {
+        return $admin;
+    }
+    return db_one(
+        "SELECT id, name, email FROM users
+         WHERE company_id = ?
+           AND COALESCE(status, 'live') <> 'suspended'
+         ORDER BY id ASC LIMIT 1",
+        'i',
+        [$companyId]
+    );
+}
+
+/**
+ * Super admin starts a Feedback conversation with a company desk.
+ * Stores outreach as a replied thread so the desk sees it under Feedback (and gets email).
+ */
+function desk_feedback_start_from_platform(int $companyId, string $body, int $adminId): array
+{
+    $companyId = (int) $companyId;
+    $adminId = (int) $adminId;
+    $body = trim($body);
+    if ($companyId < 1) {
+        return ['ok' => false, 'error' => 'Pick a company.'];
+    }
+    if (mb_strlen($body) < 2) {
+        return ['ok' => false, 'error' => 'Write a message for the desk.'];
+    }
+    $company = db_one(
+        'SELECT id, name FROM companies WHERE id = ? AND COALESCE(testing_mode, 0) = 0',
+        'i',
+        [$companyId]
+    );
+    if (!$company) {
+        return ['ok' => false, 'error' => 'That company was not found.'];
+    }
+    $recipient = desk_feedback_recipient_user($companyId);
+    if (!$recipient || (int) ($recipient['id'] ?? 0) < 1) {
+        return ['ok' => false, 'error' => 'That company has no desk login to message yet.'];
+    }
+    $stub = 'Vellisys started this conversation.';
+    $id = db_exec(
+        "INSERT INTO desk_feedback (company_id, user_id, message, status, reply_body, replied_by, replied_at)
+         VALUES (?,?,?,'replied',?,?,NOW())",
+        'iissi',
+        [
+            $companyId,
+            (int) $recipient['id'],
+            $stub,
+            mb_substr($body, 0, 4000),
+            $adminId,
+        ]
+    );
+    $row = desk_feedback_one((int) $id);
+    return ['ok' => true, 'id' => (int) $id, 'row' => $row, 'company' => $company, 'recipient' => $recipient];
+}
+
 function desk_feedback_for_company(int $companyId, int $limit = 40): array
 {
     return db_all(

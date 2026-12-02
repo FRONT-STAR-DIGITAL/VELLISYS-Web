@@ -67,18 +67,34 @@ layout_start('Feedback', $user);
                 default => $status,
             };
             ?>
+          <?php
+            $fromPlatform = trim((string) ($t['message'] ?? '')) === 'Vellisys started this conversation.'
+                && trim((string) ($t['reply_body'] ?? '')) !== '';
+            $title = $fromPlatform
+                ? clip_text((string) $t['reply_body'], 90)
+                : clip_text((string) $t['message'], 90);
+            $whoLine = $fromPlatform
+                ? (substr((string) ($t['replied_at'] ?? $t['created_at']), 0, 16) . ' · From Vellisys')
+                : (substr((string) $t['created_at'], 0, 16) . ' · ' . (string) ($t['user_name'] ?? 'You'));
+            if ($fromPlatform) {
+                $label = 'From Vellisys';
+                $pill = '';
+            }
+            ?>
           <article class="work-row" style="display:block;cursor:default">
             <div style="display:flex;justify-content:space-between;gap:12px;align-items:flex-start">
               <div>
-                <strong><?= h(clip_text((string) $t['message'], 90)) ?></strong>
-                <span><?= h(substr((string) $t['created_at'], 0, 16)) ?> · <?= h((string) ($t['user_name'] ?? 'You')) ?></span>
+                <strong><?= h($title) ?></strong>
+                <span><?= h($whoLine) ?></span>
               </div>
               <span class="pill<?= $pill ?>"><?= h($label) ?></span>
             </div>
-            <p style="margin:10px 0 0;white-space:pre-wrap"><?= h((string) $t['message']) ?></p>
+            <?php if (!$fromPlatform): ?>
+              <p style="margin:10px 0 0;white-space:pre-wrap"><?= h((string) $t['message']) ?></p>
+            <?php endif; ?>
             <?php if ($status === 'replied' && trim((string) ($t['reply_body'] ?? '')) !== ''): ?>
               <div style="margin-top:12px;padding:12px;border:1px solid var(--line, #d8dde8);background:var(--panel-soft, #f7f8fc);border-radius:10px">
-                <strong style="display:block;margin-bottom:6px">Vellisys reply</strong>
+                <strong style="display:block;margin-bottom:6px"><?= $fromPlatform ? 'Message from Vellisys' : 'Vellisys reply' ?></strong>
                 <p style="margin:0;white-space:pre-wrap"><?= h((string) $t['reply_body']) ?></p>
                 <?php if (!empty($t['replied_at'])): ?>
                   <p class="hint" style="margin:8px 0 0"><?= h(substr((string) $t['replied_at'], 0, 16)) ?></p>

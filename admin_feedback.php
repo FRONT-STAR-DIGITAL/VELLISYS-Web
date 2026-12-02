@@ -7,8 +7,26 @@ $id = (int) ($_GET['id'] ?? 0);
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     csrf_check();
-    $id = (int) post('id');
     $action = post('action');
+    if ($action === 'start') {
+        $result = desk_feedback_start_from_platform(
+            (int) post('company_id'),
+            (string) post('message'),
+            (int) $user['id']
+        );
+        if (!$result['ok']) {
+            flash($result['error'] ?? 'Could not start that conversation.', 'err');
+            redirect('admin_feedback.php');
+        }
+        $row = $result['row'] ?? desk_feedback_one((int) ($result['id'] ?? 0));
+        if ($row) {
+            notify_desk_feedback_reply($row);
+        }
+        $cname = (string) (($result['company']['name'] ?? '') ?: 'company');
+        flash('Message sent to ' . $cname . ' on Feedback' . (!empty($result['recipient']['email']) ? ' and by email.' : '.'));
+        redirect('admin_feedback.php?id=' . (int) ($result['id'] ?? 0));
+    }
+    $id = (int) post('id');
     $row = $id ? desk_feedback_one($id) : null;
     if (!$row) {
         flash('That feedback was not found.', 'err');
@@ -105,6 +123,17 @@ if ($id > 0) {
 
 $open = desk_feedback_open(80);
 $done = desk_feedback_done(40);
+$preCompany = (int) ($_GET['company'] ?? 0);
+try {
+    $companyChoices = db_all(
+        "SELECT id, name FROM companies
+         WHERE COALESCE(testing_mode, 0) = 0
+         ORDER BY name ASC
+         LIMIT 500"
+    );
+} catch (Throwable $e) {
+    $companyChoices = db_all('SELECT id, name FROM companies ORDER BY name ASC LIMIT 500');
+}
 
 layout_admin_start('Feedback', $user);
 
@@ -119,8 +148,29 @@ $pill = static function (string $status): string {
 <div class="page-head">
   <div>
     <h1><?= icon('help') ?>Desk feedback</h1>
-    <p class="lede">Help requests from company desks. Open a row, write a reply, and the client sees it on Feedback.</p>
+    <p class="lede">Help requests from company desks - and messages you start. Open a row to reply, or inbox a company below.</p>
   </div>
+</div>
+
+<div class="card" style="margin-bottom:24px">
+  <div class="card-head"><h2><?= icon('send', 16) ?>Message a company</h2></div>
+  <form method="post" class="pad-form">
+    <?= csrf_field() ?>
+    <input type="hidden" name="action" value="start">
+    <label for="company_id">Company
+      <select id="company_id" name="company_id" required>
+        <option value="">Select a company…</option>
+        <?php foreach ($companyChoices as $c): ?>
+          <option value="<?= (int) $c['id'] ?>"<?= $preCompany === (int) $c['id'] ? ' selected' : '' ?>><?= h((string) $c['name']) ?></option>
+        <?php endforeach; ?>
+      </select>
+    </label>
+    <label for="start_message">Message
+      <textarea id="start_message" name="message" required minlength="2" maxlength="4000" rows="4" placeholder="Write to the desk - they will see this on Feedback and get an email when possible."></textarea>
+    </label>
+    <p class="hint">Goes to the company’s desk admin (first admin login). Reply threads stay on this Feedback inbox.</p>
+    <button class="btn" type="submit"><?= icon('send', 16) ?>Send to desk</button>
+  </form>
 </div>
 
 <div class="card" style="margin-bottom:24px">
