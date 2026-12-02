@@ -2195,7 +2195,7 @@ function sales_testing_company(int $companyId, ?int $agentId = null): ?array
  */
 /**
  * Agent clients renewing soon or already expired (same “soon” window as company_expiry_state: ≤31 days).
- * Sorted soonest expiry first so reminders are easy to work top-down.
+ * Sorted like admin Expiring: active soon desks first (soonest), then newest expired.
  *
  * @return list<array<string,mixed>>
  */
