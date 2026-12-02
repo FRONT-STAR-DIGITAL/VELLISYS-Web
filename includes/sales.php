@@ -2193,6 +2193,33 @@ function sales_testing_company(int $companyId, ?int $agentId = null): ?array
  *
  * @return list<array<string, mixed>>
  */
+/**
+ * Agent clients renewing soon or already expired (same “soon” window as company_expiry_state: ≤31 days).
+ * Sorted soonest expiry first so reminders are easy to work top-down.
+ *
+ * @return list<array<string,mixed>>
+ */
+function sales_expiring_companies_for_agent(int $agentId): array
+{
+    $out = [];
+    foreach (sales_onboarded_companies_for_agent($agentId) as $c) {
+        if (!in_array(company_expiry_state($c), ['soon', 'expired'], true)) {
+            continue;
+        }
+        $out[] = $c;
+    }
+    usort($out, static function (array $a, array $b): int {
+        $ae = (string) ($a['expires_at'] ?? '');
+        $be = (string) ($b['expires_at'] ?? '');
+        $cmp = strcmp($ae, $be);
+        if ($cmp !== 0) {
+            return $cmp;
+        }
+        return ((int) ($a['id'] ?? 0)) <=> ((int) ($b['id'] ?? 0));
+    });
+    return $out;
+}
+
 function sales_onboarded_companies_for_agent(int $agentId): array
 {
     if ($agentId < 1) {

@@ -43,6 +43,10 @@ $openFollowups = sales_followups_open($uid, 40);
 $recent = sales_leads_query(['agent_id' => $uid, 'limit' => 6]);
 $daySeries = sales_series($uid, today(), today());
 $todayMins = $clock ? sales_clock_minutes($clock) : 0;
+$expiringClients = function_exists('sales_expiring_companies_for_agent')
+    ? sales_expiring_companies_for_agent($uid)
+    : [];
+$expiringPreview = array_slice($expiringClients, 0, 8);
 
 sales_layout_start('Home', $user);
 ?>
@@ -52,6 +56,7 @@ sales_layout_start('Home', $user);
     <p class="lede">Clock in only when you add a new lead. Everything else on sales stays open. Goals stay visible after you hit them - and show clearly when you exceed them.</p>
   </div>
   <div class="actions page-actions">
+    <a class="btn ghost" href="<?= h(url('sales_companies.php?tab=expiring')) ?>"><?= icon('alert', 16) ?>Expiring<?= $expiringClients ? ' (' . count($expiringClients) . ')' : '' ?></a>
     <a class="btn ghost" href="<?= h(url('sales_companies.php')) ?>"><?= icon('building', 16) ?>Companies</a>
     <a class="btn ghost" href="<?= h(url('sales_testing.php')) ?>"><?= icon('desk', 16) ?>On Testing</a>
     <a class="btn" href="<?= h(url('sales_lead_edit.php')) ?>"><?= icon('plus', 16) ?>New lead</a>
@@ -178,6 +183,66 @@ sales_layout_start('Home', $user);
       <p class="lede" style="margin:0 0 8px">This month</p>
       <?php sales_render_goal_bars($monthly, ['compact' => true, 'force_sales' => true]); ?>
     </div>
+  </div>
+</div>
+<?php endif; ?>
+
+<?php if ($expiringPreview): ?>
+<div class="card" style="margin-bottom:16px">
+  <div class="card-head">
+    <h2><?= icon('alert', 16) ?>Clients renewing soon</h2>
+    <a class="btn ghost sm" href="<?= h(url('sales_companies.php?tab=expiring')) ?>">All <?= count($expiringClients) ?></a>
+  </div>
+  <p class="hint" style="margin:0 12px 8px">Within 31 days or already expired - remind them before access drops.</p>
+  <div class="work-list">
+    <?php foreach ($expiringPreview as $c):
+        $contact = trim((string) ($c['contact_name'] ?? ''));
+        $phone = trim((string) ($c['contact_phone'] ?? ''));
+        $clientName = trim((string) ($c['name'] ?: ($c['business_name'] ?? 'Client')));
+        $state = company_expiry_state($c);
+        $expired = $state === 'expired';
+        $leadId = (int) ($c['lead_id'] ?? 0);
+        $tel = $phone !== '' && function_exists('phone_tel_href') ? phone_tel_href($phone) : '';
+        $waMsg = 'Hi' . ($contact !== '' ? ' ' . $contact : '')
+            . ', following up on your Vellisys desk for ' . $clientName
+            . '. Access ' . (company_expires_on($c) ? ('ends ' . format_date((string) $c['expires_at'])) : 'is due for renewal')
+            . '. Happy to help you renew.';
+        $wa = $phone !== '' && function_exists('phone_whatsapp_href')
+            ? phone_whatsapp_href($phone, $waMsg)
+            : '';
+        ?>
+      <div class="work-row sales-follow-row<?= $expired ? ' is-overdue' : '' ?>">
+        <div class="sales-follow-main">
+          <a href="<?= h(url($leadId > 0 ? ('sales_lead_edit.php?id=' . $leadId) : 'sales_companies.php?tab=expiring')) ?>">
+            <strong>
+              <?= h($clientName !== '' ? $clientName : 'Client') ?>
+              <span class="pill <?= $expired ? 'bad' : 'warn' ?>"><?= $expired ? 'Expired' : 'Renewing' ?></span>
+            </strong>
+            <span>
+              <?= h(company_remaining_phrase($c)) ?>
+              <?php if (company_expires_on($c)): ?>
+                · <?= h(format_date((string) $c['expires_at'])) ?>
+              <?php endif; ?>
+              <?php if ($contact !== '' || $phone !== ''): ?>
+                · <?= h(trim($contact . ($contact && $phone ? ' · ' : '') . $phone)) ?>
+              <?php endif; ?>
+              <?= !empty($c['lead_city']) ? ' · ' . h((string) $c['lead_city']) : '' ?>
+            </span>
+          </a>
+          <div class="actions wrap-actions" style="margin-top:8px">
+            <?php if ($tel !== ''): ?>
+              <a class="btn sm" href="<?= h($tel) ?>"><?= icon('phone', 14) ?>Call</a>
+            <?php endif; ?>
+            <?php if ($wa !== ''): ?>
+              <a class="btn ghost sm" href="<?= h($wa) ?>" target="_blank" rel="noopener"><?= icon('whatsapp', 14) ?>WhatsApp</a>
+            <?php endif; ?>
+            <?php if ($leadId > 0): ?>
+              <a class="btn ghost sm" href="<?= h(url('sales_lead_edit.php?id=' . $leadId)) ?>"><?= icon('pencil', 14) ?>Lead</a>
+            <?php endif; ?>
+          </div>
+        </div>
+      </div>
+    <?php endforeach; ?>
   </div>
 </div>
 <?php endif; ?>
