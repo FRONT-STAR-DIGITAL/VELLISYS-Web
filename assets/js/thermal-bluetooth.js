@@ -126,7 +126,10 @@
     if (!token) return;
     token.live = false;
     if (activeBind === token) activeBind = null;
+    // Newer attempt still connecting, or already committed to session
+    // (activeBind cleared in finally after success) — leave the radio alone.
     if (newerBindOwnsDevice(token)) return;
+    if (session.device === token.device && session.characteristic) return;
     forceDisconnectDevice(token.device);
     if (session.device === token.device) clearSessionFields();
   }
