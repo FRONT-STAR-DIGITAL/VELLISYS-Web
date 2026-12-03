@@ -6113,6 +6113,9 @@ function company_extend_expiry_days(int $companyId, int $days): array
     $remindClear = function_exists('db_has_column') && db_has_column(db(), 'companies', 'fee_remind_sent')
         ? ', fee_remind_sent=NULL'
         : '';
+    if (function_exists('db_has_column') && db_has_column(db(), 'companies', 'sms_remind_sent')) {
+        $remindClear .= ', sms_remind_sent=NULL';
+    }
     db_exec(
         'UPDATE companies SET expires_at=?, renewal_notice_sent_at=NULL' . $remindClear . ' WHERE id=?',
         'si',
@@ -6474,6 +6477,9 @@ function apply_company_renewal_payment(array $order): array
     $remindClear = function_exists('db_has_column') && db_has_column(db(), 'companies', 'fee_remind_sent')
         ? ', fee_remind_sent=NULL'
         : '';
+    if (function_exists('db_has_column') && db_has_column(db(), 'companies', 'sms_remind_sent')) {
+        $remindClear .= ', sms_remind_sent=NULL';
+    }
     $testingClear = '';
     if (function_exists('company_is_testing') && company_is_testing($co)) {
         $testingClear = ', testing_mode=0, testing_owner_id=NULL, testing_expires_at=NULL, status=\'live\'';
@@ -6659,6 +6665,13 @@ function desk_notify_fee_payment(int $companyId, float $payAmount, string $curre
             'href' => $href,
             'key' => $key,
         ], 'company', $companyId);
+    }
+    // EgoSMS payment-received text (same moment as in-app/push + receipt email paths).
+    if (function_exists('sms_notify_payment_received')) {
+        try {
+            sms_notify_payment_received($companyId, $payAmount, $currency, $company);
+        } catch (Throwable $e) {
+        }
     }
 }
 

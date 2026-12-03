@@ -137,6 +137,22 @@ function folio_ensure_fee_proportional_expiry(mysqli $db): void
         @$db->query('ALTER TABLE companies ADD COLUMN fee_remind_sent VARCHAR(40) NULL');
         db_has_column($db, 'companies', 'fee_remind_sent', true);
     }
+    if (!db_has_column($db, 'companies', 'sms_remind_sent')) {
+        @$db->query('ALTER TABLE companies ADD COLUMN sms_remind_sent VARCHAR(40) NULL');
+        db_has_column($db, 'companies', 'sms_remind_sent', true);
+    }
+    @$db->query("CREATE TABLE IF NOT EXISTS sms_log (
+      id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+      company_id INT UNSIGNED NOT NULL DEFAULT 0,
+      kind VARCHAR(40) NOT NULL DEFAULT '',
+      phone VARCHAR(40) NOT NULL DEFAULT '',
+      body VARCHAR(200) NOT NULL DEFAULT '',
+      status VARCHAR(20) NOT NULL DEFAULT '',
+      error VARCHAR(190) NOT NULL DEFAULT '',
+      created_at DATETIME NOT NULL,
+      KEY sms_log_created (created_at),
+      KEY sms_log_company (company_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
     @$db->query("CREATE TABLE IF NOT EXISTS schema_meta (
       k VARCHAR(40) PRIMARY KEY,
       v VARCHAR(40) NOT NULL

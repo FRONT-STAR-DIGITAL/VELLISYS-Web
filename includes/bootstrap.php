@@ -92,6 +92,7 @@ require_once ROOT_PATH . '/includes/branches.php';
 require_once ROOT_PATH . '/includes/pnl.php';
 require_once ROOT_PATH . '/includes/smtp.php';
 require_once ROOT_PATH . '/includes/mailer.php';
+require_once ROOT_PATH . '/includes/sms.php';
 require_once ROOT_PATH . '/includes/pesapal.php';
 require_once ROOT_PATH . '/includes/join.php';
 require_once ROOT_PATH . '/includes/self_register.php';

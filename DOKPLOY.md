@@ -88,6 +88,23 @@ FOLIO_OTP_SMTP_FROM=noreply@yourdomain.com
 FOLIO_OTP_SMTP_FROM_NAME=Vellisys
 ```
 
+Optional EgoSMS (Pahappa) for expiry / payment texts — Super admin → **SMS** can also store these; env wins when set. Never commit the API password.
+
+```env
+EGOSMS_USERNAME=your_pahappa_api_username
+EGOSMS_PASSWORD=your_pahappa_api_password
+EGOSMS_ENABLED=1
+# Optional: only if the SendSms API needs your approved sender ID
+# EGOSMS_SENDER_ID=YourID
+FOLIO_CRON_SMS_SECRET=paste-a-long-random-cron-key
+```
+
+Daily cron (once per day, e.g. 08:00 Africa/Kampala):
+
+```bash
+curl -fsS "https://YOUR_HOST/cron_sms.php?key=$FOLIO_CRON_SMS_SECRET"
+```
+
 Optional (recommended on VPS - keeps logins stable across redeploys):
 
 ```env

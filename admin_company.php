@@ -581,6 +581,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $remindClear = function_exists('db_has_column') && db_has_column(db(), 'companies', 'fee_remind_sent')
                 ? ', fee_remind_sent=NULL'
                 : '';
+            if (function_exists('db_has_column') && db_has_column(db(), 'companies', 'sms_remind_sent')) {
+                $remindClear .= ', sms_remind_sent=NULL';
+            }
             db_exec(
                 'UPDATE companies SET paid_term=?, paid_unit=?, paid_from=?, expires_at=?, renewal_notice_sent_at=NULL'
                 . $remindClear . ', fee_amount=?, fee_paid=?, fee_currency=? WHERE id=?',

@@ -588,6 +588,7 @@ function layout_admin_start(string $title, array $user): void
         ['label' => 'Site', 'items' => [
             ['admin_landing.php', 'Landing', 'image'],
             ['admin_mail.php', 'Email', 'send'],
+            ['admin_sms.php', 'SMS', 'phone'],
         ]],
         ['label' => 'Platform', 'items' => [
             ['admin_system.php?range=today', 'System', 'clock'],
