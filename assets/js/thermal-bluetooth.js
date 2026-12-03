@@ -43,8 +43,17 @@
     if (!device) return;
     try {
       if (device.id) localStorage.setItem(STORAGE_ID, device.id);
-      if (device.name) localStorage.setItem(STORAGE_NAME, device.name);
+      // MPT clones often advertise no name — still store a stable label so the
+      // print bar can show Change printer / Print · … after reconnect by id.
+      var label = (device.name && String(device.name).trim())
+        || rememberedName()
+        || 'Bluetooth printer';
+      localStorage.setItem(STORAGE_NAME, label);
     } catch (e) {}
+  }
+
+  function hasRememberedPrinter() {
+    return !!rememberedId();
   }
 
   function forget() {
@@ -85,10 +94,15 @@
     if (name === 'NotFoundError' || /cancelled|canceled|chooser/i.test(msg)) {
       return 'No printer chosen. Tap Print again and pick your Bluetooth printer.';
     }
-    if (name === 'SecurityError' || /secure|https/i.test(msg)) {
+    // SecurityError is also thrown when user-activation expired (chooser blocked),
+    // not only on insecure origins — do not always blame HTTPS.
+    if (name === 'SecurityError' && /secure|https|insecure/i.test(msg)) {
       return 'Bluetooth print needs HTTPS (or localhost). Open the live desk site.';
     }
-    if (name === 'NetworkError' || /gatt|disconnect|connect/i.test(msg)) {
+    if (name === 'SecurityError' || /user.?activation|gesture|must be handling/i.test(msg)) {
+      return 'Could not open the printer list. Tap Print again and pick your Bluetooth printer.';
+    }
+    if (name === 'NetworkError' || /gatt|disconnect|connect|reconnect-timeout/i.test(msg)) {
       return 'Lost the printer. Turn it on, stay close, then tap Print again.';
     }
     if (/writable|characteristic/i.test(msg)) {
@@ -191,11 +205,41 @@
     return session;
   }
 
+  function sleep(ms) {
+    return new Promise(function (resolve) { setTimeout(resolve, ms); });
+  }
+
+  function withTimeout(promise, ms, label) {
+    var settled = false;
+    return new Promise(function (resolve, reject) {
+      var timer = setTimeout(function () {
+        if (settled) return;
+        settled = true;
+        reject(new Error(label || 'reconnect-timeout'));
+      }, ms);
+      promise.then(function (value) {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(value);
+      }, function (err) {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        reject(err);
+      });
+    });
+  }
+
+  /**
+   * Prefer a fast silent reconnect, but never let a dead/out-of-range GATT
+   * attempt burn the user-activation window — fall back to the chooser.
+   */
   async function ensureConnected(forceChooser) {
     if (!forceChooser && isConnected()) return session;
-    if (!forceChooser) {
+    if (!forceChooser && rememberedId()) {
       try {
-        var again = await reconnectRemembered();
+        var again = await withTimeout(reconnectRemembered(), 2500, 'reconnect-timeout');
         if (again && isConnected()) return again;
       } catch (e) {
         disconnect();
@@ -204,8 +248,18 @@
     return requestAndConnect();
   }
 
-  function sleep(ms) {
-    return new Promise(function (resolve) { setTimeout(resolve, ms); });
+  /** Rebind the already-chosen device (no chooser). Used after canvas capture. */
+  async function ensureGattReady() {
+    if (isConnected()) return session;
+    if (session.device && session.device.gatt) {
+      await bindDevice(session.device);
+      return session;
+    }
+    if (rememberedId()) {
+      var again = await withTimeout(reconnectRemembered(), 4000, 'reconnect-timeout');
+      if (again && isConnected()) return again;
+    }
+    throw new Error('Lost the printer connection before sending. Tap Print again.');
   }
 
   async function writeChunks(bytes, onProgress) {
@@ -363,6 +417,8 @@
   /**
    * Print a thermal .invoice-sheet element to a Bluetooth ESC/POS printer.
    * Must run from a user gesture (button click) on first pairing.
+   * Connect while the gesture is fresh, capture the slip (may drop idle BLE),
+   * then rebind the same device before writing ESC/POS.
    */
   async function printSheet(sheet, options) {
     options = options || {};
@@ -374,6 +430,7 @@
     var rendered = await renderSheetCanvas(sheet);
     var bitmap = canvasToBitmap(rendered.canvas, rendered.dots);
     var bytes = encodeBitmap(bitmap);
+    await ensureGattReady();
     await writeChunks(bytes, options.onProgress);
     return { ok: true, label: connectedLabel(), widthMm: rendered.widthMm };
   }
@@ -386,6 +443,8 @@
     isConnected: isConnected,
     connectedLabel: connectedLabel,
     rememberedName: rememberedName,
+    rememberedId: rememberedId,
+    hasRememberedPrinter: hasRememberedPrinter,
     forget: forget,
     disconnect: disconnect,
     friendlyError: friendlyError

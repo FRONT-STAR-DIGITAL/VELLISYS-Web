@@ -244,13 +244,26 @@
     if (change) change.disabled = !!busy;
   }
 
+  function rememberedLabel(api) {
+    if (!api) return '';
+    if (api.isConnected && api.isConnected() && api.connectedLabel) {
+      return api.connectedLabel() || '';
+    }
+    if (api.rememberedName) {
+      var name = api.rememberedName();
+      if (name) return name;
+    }
+    // Id alone is enough — nameless MPT clones still reconnect by device id.
+    if (api.hasRememberedPrinter && api.hasRememberedPrinter()) return 'Bluetooth printer';
+    if (api.rememberedId && api.rememberedId()) return 'Bluetooth printer';
+    return '';
+  }
+
   function updatePrintLabel() {
     var btn = document.querySelector('[data-print-pdf]');
     if (!btn || !isThermalPrint() || !btSupported()) return;
     var api = btApi();
-    var name = (api.isConnected && api.isConnected() && api.connectedLabel && api.connectedLabel())
-      || (api.rememberedName && api.rememberedName())
-      || '';
+    var name = rememberedLabel(api);
     var icon = btn.querySelector('svg');
     var label = name ? ('Print · ' + name) : 'Print';
     btn.textContent = '';
@@ -269,7 +282,11 @@
     var tip = document.querySelector('[data-print-tip]');
     var canBt = btSupported();
     var api = btApi();
-    var remembered = canBt && api.rememberedName ? api.rememberedName() : '';
+    var hasRemembered = !!(canBt && (
+      (api.hasRememberedPrinter && api.hasRememberedPrinter())
+      || (api.rememberedId && api.rememberedId())
+    ));
+    var remembered = hasRemembered ? rememberedLabel(api) : '';
 
     if (canBt && actions) {
       var sys = actions.querySelector('[data-print-system]');
@@ -284,22 +301,22 @@
         else actions.appendChild(sys);
       }
       var change = actions.querySelector('[data-print-bt-change]');
-      if (remembered && !change) {
+      if (hasRemembered && !change) {
         change = document.createElement('button');
         change.type = 'button';
         change.className = 'btn ghost';
         change.setAttribute('data-print-bt-change', '1');
         change.textContent = 'Change printer';
         actions.insertBefore(change, sys);
-      } else if (!remembered && change) {
+      } else if (!hasRemembered && change) {
         change.remove();
       }
       updatePrintLabel();
       if (tip) {
         tip.classList.remove('is-err');
         tip.hidden = false;
-        tip.textContent = remembered
-          ? ('Ready for ' + remembered + '. Tap Print — we send straight to the Bluetooth printer. Use System print only for Save as PDF.')
+        tip.textContent = hasRemembered
+          ? ('Ready for ' + (remembered || 'your Bluetooth printer') + '. Tap Print — we send straight to the Bluetooth printer. Use System print only for Save as PDF.')
           : 'Tap Print and pick your Bluetooth printer once. Next time we reconnect automatically. Chrome on Android works best for pocket printers.';
       }
       return;
