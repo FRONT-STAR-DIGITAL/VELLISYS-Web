@@ -83,7 +83,21 @@ $customers = db_all(
     array_merge([current_company_id()], $custArgs)
 );
 $taxName = company_tax_name();
-$salesPage = stock_search_docs('sales', stock_q(), stock_page_key('p'), 20);
+$period = period_range();
+$saleFrom = $period['from'] !== '' ? $period['from'] : null;
+$saleTo = $period['to'] !== '' ? $period['to'] : null;
+$salesPage = stock_search_docs('sales', stock_q(), stock_page_key('p'), 20, $saleFrom, null, $saleTo);
+$filterKeep = function_exists('desk_branch_keep') ? desk_branch_keep() : [];
+$searchKeep = array_merge($filterKeep, [
+    'range' => (string) ($period['preset'] ?? ''),
+    'from' => (string) ($period['from'] ?? ''),
+    'to' => (string) ($period['to'] ?? ''),
+]);
+foreach ($searchKeep as $k => $v) {
+    if ($v === null || $v === '') {
+        unset($searchKeep[$k]);
+    }
+}
 
 layout_start('Sale', $user);
 ?>
@@ -197,13 +211,19 @@ layout_start('Sale', $user);
 
 <div class="card" style="margin-top:16px">
   <div class="card-head">
-    <h2><?= icon('receipt', 16) ?>Sales receipts</h2>
+    <h2><?= icon('receipt', 16) ?>Sales Made</h2>
     <a class="btn ghost sm" href="<?= h(url('documents.php?kind=receipt')) ?>">All receipts</a>
   </div>
   <div class="pad-form">
-    <?php stock_search_bar('sale.php', [], 'Search number or customer'); ?>
+    <?php render_filters('sale.php', $filterKeep, ['live' => true]); ?>
+    <?php stock_search_bar('sale.php', $searchKeep, 'Search number or customer'); ?>
   </div>
-  <?php render_stock_docs_table($salesPage, 'sale.php', 'p', 'No sales yet.'); ?>
+  <?php render_stock_docs_table(
+      $salesPage,
+      'sale.php',
+      'p',
+      $saleFrom ? 'No sales in this period.' : 'No sales yet.'
+  ); ?>
 </div>
 <?php
 layout_end('<script src="' . h(asset('js/stock-pos.js')) . '"></script>');
