@@ -241,49 +241,30 @@ function sms_remind_clear(int $companyId): void
 }
 
 /**
- * Send one SMS via EgoSMS JSON API.
+ * POST JSON to EgoSMS Comms API. Credentials required even when sending is “off”
+ * (balance check still needs a signed-in API user).
  *
- * @return array{ok:bool,error?:string,cost?:mixed,code?:string}
+ * @param array<string,mixed> $payload
+ * @return array{ok:bool,data?:array<string,mixed>,error?:string}
  */
-function sms_egosms_send(string $number, string $message): array
+function sms_egosms_api(array $payload, bool $requireEnabled = true): array
 {
-    if (!sms_egosms_ready()) {
-        return ['ok' => false, 'error' => 'EgoSMS is off or credentials are missing.'];
-    }
-    $to = sms_normalize_number($number);
-    if ($to === '' || strlen($to) < 9) {
-        return ['ok' => false, 'error' => 'Invalid phone number.'];
-    }
-    $message = trim($message);
-    if ($message === '') {
-        return ['ok' => false, 'error' => 'Empty message.'];
-    }
-    if (function_exists('mb_strlen') && mb_strlen($message) > SMS_MAX_LEN) {
-        $message = mb_substr($message, 0, SMS_MAX_LEN);
-    } elseif (strlen($message) > SMS_MAX_LEN) {
-        $message = substr($message, 0, SMS_MAX_LEN);
-    }
     $cfg = sms_egosms_config();
-    $row = [
-        'number' => $to,
-        'message' => $message,
-        'priority' => 1,
-    ];
-    // Only send senderid when Mark pasted an approved Pahappa ID — never invent one.
-    if ($cfg['sender_id'] !== '') {
-        $row['senderid'] = $cfg['sender_id'];
+    if ($cfg['username'] === '' || $cfg['password'] === '') {
+        return ['ok' => false, 'error' => 'EgoSMS credentials are missing.'];
     }
-    $payload = [
-        'method' => 'SendSms',
-        'userdata' => [
+    if ($requireEnabled && !$cfg['enabled']) {
+        return ['ok' => false, 'error' => 'EgoSMS is turned off.'];
+    }
+    if (!isset($payload['userdata']) || !is_array($payload['userdata'])) {
+        $payload['userdata'] = [
             'username' => $cfg['username'],
             'password' => $cfg['password'],
-        ],
-        'msgdata' => [$row],
-    ];
+        ];
+    }
     $json = json_encode($payload, JSON_UNESCAPED_UNICODE);
     if ($json === false) {
-        return ['ok' => false, 'error' => 'Could not encode SMS request.'];
+        return ['ok' => false, 'error' => 'Could not encode EgoSMS request.'];
     }
     $body = '';
     $err = '';
@@ -327,16 +308,125 @@ function sms_egosms_send(string $number, string $message): array
     // API returns HTTP 200 even on failure — check Status.
     $status = strtoupper(trim((string) ($data['Status'] ?? '')));
     if ($status === 'OK') {
-        return [
-            'ok' => true,
-            'cost' => $data['Cost'] ?? null,
-            'code' => (string) ($data['MsgFollowUpUniqueCode'] ?? ''),
-        ];
+        return ['ok' => true, 'data' => $data];
     }
     return [
         'ok' => false,
-        'error' => trim((string) ($data['Message'] ?? 'SMS failed')),
+        'error' => trim((string) ($data['Message'] ?? 'EgoSMS request failed')),
+        'data' => $data,
     ];
+}
+
+/**
+ * Local wallet credit. Works with credentials even if auto-send is disabled.
+ *
+ * @return array{ok:bool,balance?:float|int|string,error?:string}
+ */
+function sms_egosms_balance(): array
+{
+    $cfg = sms_egosms_config();
+    if ($cfg['username'] === '' || $cfg['password'] === '') {
+        return ['ok' => false, 'error' => 'Add EgoSMS credentials to see balance.'];
+    }
+    // Omit walletType for Local default — API rejects null.
+    $res = sms_egosms_api(['method' => 'Balance'], false);
+    if (empty($res['ok'])) {
+        return ['ok' => false, 'error' => (string) ($res['error'] ?? 'Balance check failed')];
+    }
+    $bal = $res['data']['Balance'] ?? null;
+    if ($bal === null || $bal === '') {
+        return ['ok' => false, 'error' => 'No balance in EgoSMS response.'];
+    }
+    return ['ok' => true, 'balance' => $bal];
+}
+
+function sms_kind_label(string $kind): string
+{
+    return match (strtolower(trim($kind))) {
+        'soon' => 'Soon expiring',
+        'expired' => 'Expired',
+        'payment' => 'Payment received',
+        'test' => 'Test (soon template)',
+        'custom' => 'Custom',
+        default => $kind !== '' ? $kind : 'SMS',
+    };
+}
+
+/**
+ * Send one SMS via EgoSMS JSON API.
+ *
+ * @return array{ok:bool,error?:string,cost?:mixed,code?:string}
+ */
+function sms_egosms_send(string $number, string $message): array
+{
+    if (!sms_egosms_ready()) {
+        return ['ok' => false, 'error' => 'EgoSMS is off or credentials are missing.'];
+    }
+    $to = sms_normalize_number($number);
+    if ($to === '' || strlen($to) < 9) {
+        return ['ok' => false, 'error' => 'Invalid phone number.'];
+    }
+    $message = trim($message);
+    if ($message === '') {
+        return ['ok' => false, 'error' => 'Empty message.'];
+    }
+    if (function_exists('mb_strlen') && mb_strlen($message) > SMS_MAX_LEN) {
+        $message = mb_substr($message, 0, SMS_MAX_LEN);
+    } elseif (strlen($message) > SMS_MAX_LEN) {
+        $message = substr($message, 0, SMS_MAX_LEN);
+    }
+    $cfg = sms_egosms_config();
+    $row = [
+        'number' => $to,
+        'message' => $message,
+        'priority' => 1,
+    ];
+    // Only send senderid when Mark pasted an approved Pahappa ID — never invent one.
+    if ($cfg['sender_id'] !== '') {
+        $row['senderid'] = $cfg['sender_id'];
+    }
+    $res = sms_egosms_api([
+        'method' => 'SendSms',
+        'msgdata' => [$row],
+    ], true);
+    if (empty($res['ok'])) {
+        return ['ok' => false, 'error' => (string) ($res['error'] ?? 'SMS failed')];
+    }
+    $data = $res['data'] ?? [];
+    return [
+        'ok' => true,
+        'cost' => $data['Cost'] ?? null,
+        'code' => (string) ($data['MsgFollowUpUniqueCode'] ?? ''),
+    ];
+}
+
+/**
+ * Manual custom SMS from Super admin (logged as kind=custom).
+ *
+ * @return array{ok:bool,error?:string,skipped?:bool}
+ */
+function sms_send_custom(string $phone, string $message, int $companyId = 0): array
+{
+    $message = trim($message);
+    $len = function_exists('mb_strlen') ? mb_strlen($message) : strlen($message);
+    if ($message === '') {
+        return ['ok' => false, 'error' => 'Write a message.'];
+    }
+    if ($len > SMS_MAX_LEN) {
+        return ['ok' => false, 'error' => 'Message must be ' . SMS_MAX_LEN . ' characters or fewer.'];
+    }
+    if ($companyId > 0 && $phone === '') {
+        $co = db_one('SELECT * FROM companies WHERE id = ?', 'i', [$companyId]);
+        if ($co) {
+            $phone = sms_company_phone($co);
+        }
+    }
+    if ($phone === '') {
+        return ['ok' => false, 'error' => 'Enter a phone number (or pick a company with one on file).'];
+    }
+    $sent = sms_egosms_send($phone, $message);
+    sms_log($companyId, 'custom', $phone, $message, !empty($sent['ok']), (string) ($sent['error'] ?? ''));
+    return $sent;
 }
 
 function sms_log(int $companyId, string $kind, string $number, string $message, bool $ok, string $error = ''): void

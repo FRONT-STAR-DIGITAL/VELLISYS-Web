@@ -12,6 +12,7 @@ $tplPayment = sms_template('payment');
 $cronSecretSet = sms_cron_secret() !== '';
 $envUser = trim((string) (getenv('EGOSMS_USERNAME') ?: '')) !== '';
 $envPass = trim((string) (getenv('EGOSMS_PASSWORD') ?: '')) !== '';
+$hasCreds = $cfg['username'] !== '' && $cfg['password'] !== '';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     csrf_check();
@@ -57,6 +58,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $tplSoon = $soon !== '' ? $soon : $tplSoon;
         $tplExpired = $expired !== '' ? $expired : $tplExpired;
         $tplPayment = $payment !== '' ? $payment : $tplPayment;
+        $hasCreds = $cfg['username'] !== '' && $cfg['password'] !== '';
     }
     if ($action === 'test' && $error === '') {
         $to = trim(post('test_phone'));
@@ -66,6 +68,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             'amount' => '',
         ]);
         $sent = sms_egosms_send($to, $msg);
+        sms_log(0, 'test', $to, $msg, !empty($sent['ok']), (string) ($sent['error'] ?? ''));
         if (!empty($sent['ok'])) {
             flash('Test SMS accepted by EgoSMS' . (isset($sent['cost']) ? (' (cost ' . $sent['cost'] . ')') : '') . '.');
         } else {
@@ -73,14 +76,60 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         redirect('admin_sms.php');
     }
+    if ($action === 'custom' && $error === '') {
+        $phone = trim(post('custom_phone'));
+        $companyId = (int) post('custom_company_id');
+        $body = trim(post('custom_message'));
+        $sent = sms_send_custom($phone, $body, $companyId);
+        if (!empty($sent['ok'])) {
+            flash('Custom SMS sent.');
+        } else {
+            flash($sent['error'] ?? 'Custom SMS failed.', 'err');
+        }
+        redirect('admin_sms.php#custom');
+    }
+    if ($action === 'refresh_balance') {
+        redirect('admin_sms.php?refresh=1');
+    }
 }
 
 $passSet = $cfg['password'] !== '';
+$balance = null;
+$balanceErr = '';
+if ($hasCreds) {
+    $bal = sms_egosms_balance();
+    if (!empty($bal['ok'])) {
+        $balance = $bal['balance'];
+    } else {
+        $balanceErr = (string) ($bal['error'] ?? 'Could not load balance');
+    }
+} elseif (!$cfg['enabled']) {
+    $balanceErr = '';
+} else {
+    $balanceErr = 'Add credentials to see EgoSMS credit.';
+}
+
+$companies = [];
+try {
+    $companies = db_all('SELECT id, name FROM companies ORDER BY name ASC LIMIT 800');
+} catch (Throwable $e) {
+    $companies = [];
+}
+
 $recent = [];
 try {
-    $recent = db_all('SELECT * FROM sms_log ORDER BY id DESC LIMIT 40');
+    $recent = db_all(
+        'SELECT l.*, c.name AS company_name
+         FROM sms_log l
+         LEFT JOIN companies c ON c.id = l.company_id AND l.company_id > 0
+         ORDER BY l.id DESC LIMIT 80'
+    );
 } catch (Throwable $e) {
-    $recent = [];
+    try {
+        $recent = db_all('SELECT * FROM sms_log ORDER BY id DESC LIMIT 80');
+    } catch (Throwable $e2) {
+        $recent = [];
+    }
 }
 
 layout_admin_start('SMS', $user);
@@ -90,10 +139,15 @@ layout_admin_start('SMS', $user);
     <h1><?= icon('phone') ?>SMS</h1>
     <p class="lede">
       EgoSMS (Pahappa) for desk expiry and payment texts. Templates stay within <?= (int) SMS_MAX_LEN ?> characters.
-      Sender IDs are already set at Pahappa — paste yours only if the API needs it. Prefer Dokploy env
-      <code>EGOSMS_USERNAME</code> / <code>EGOSMS_PASSWORD</code> for the live password; rotate if it was shared in chat.
+      Balance uses the Comms <code>Balance</code> API (local wallet). Prefer Dokploy env for the API password.
     </p>
   </div>
+  <?php if ($hasCreds): ?>
+  <form method="post">
+    <?= csrf_field() ?>
+    <button class="btn ghost" name="action" value="refresh_balance"><?= icon('clock', 16) ?>Refresh balance</button>
+  </form>
+  <?php endif; ?>
 </div>
 
 <?php if ($error !== ''): ?>
@@ -102,9 +156,48 @@ layout_admin_start('SMS', $user);
 
 <div class="stats">
   <div class="card stat"><?= icon('check', 20) ?><span>Sending</span><strong><?= $cfg['enabled'] && sms_egosms_ready() ? 'On' : 'Off' ?></strong></div>
+  <div class="card stat"><?= icon('bank', 20) ?><span>EgoSMS credit</span><strong><?php
+    if (!$hasCreds) {
+        echo '—';
+    } elseif ($balance !== null) {
+        echo h(is_numeric($balance) ? rtrim(rtrim(number_format((float) $balance, 2, '.', ','), '0'), '.') : (string) $balance);
+    } else {
+        echo '—';
+    }
+  ?></strong><?php if ($balanceErr !== ''): ?><span class="muted" style="display:block;font-size:12px;margin-top:4px"><?= h($balanceErr) ?></span><?php endif; ?></div>
   <div class="card stat"><?= icon('user', 20) ?><span>API user</span><strong><?= h($cfg['username'] !== '' ? $cfg['username'] : '—') ?></strong></div>
   <div class="card stat"><?= icon('lock', 20) ?><span>Password</span><strong><?= $passSet ? ($envPass ? 'Env' : 'Saved') : 'Missing' ?></strong></div>
-  <div class="card stat"><?= icon('clock', 20) ?><span>Cron secret</span><strong><?= $cronSecretSet ? 'Set' : 'Missing' ?></strong></div>
+</div>
+
+<div class="card form-wide" style="margin-bottom:24px" id="custom">
+  <div class="card-head"><h2><?= icon('send', 16) ?>Send a custom message</h2></div>
+  <form method="post" class="form-wide" style="padding-top:0">
+    <?= csrf_field() ?>
+    <input type="hidden" name="action" value="custom">
+    <div class="form-grid">
+      <div>
+        <label for="custom_company_id">Company (optional)</label>
+        <select id="custom_company_id" name="custom_company_id">
+          <option value="">Phone only…</option>
+          <?php foreach ($companies as $c): ?>
+            <option value="<?= (int) $c['id'] ?>"><?= h((string) $c['name']) ?></option>
+          <?php endforeach; ?>
+        </select>
+        <p class="hint">If phone is blank, we use branding → admin → lead phone for that desk.</p>
+      </div>
+      <div>
+        <label for="custom_phone">Phone</label>
+        <input id="custom_phone" name="custom_phone" placeholder="07… or 2567…">
+      </div>
+    </div>
+    <div>
+      <label for="custom_message">Message (max <?= (int) SMS_MAX_LEN ?>)</label>
+      <textarea id="custom_message" name="custom_message" rows="3" maxlength="<?= (int) SMS_MAX_LEN ?>" required placeholder="Type the SMS…"></textarea>
+    </div>
+    <div class="form-actions">
+      <button class="btn" type="submit" <?= sms_egosms_ready() ? '' : 'disabled' ?>><?= icon('send', 16) ?>Send SMS</button>
+    </div>
+  </form>
 </div>
 
 <div class="card form-wide" style="margin-bottom:24px">
@@ -114,7 +207,7 @@ layout_admin_start('SMS', $user);
     <input type="hidden" name="action" value="save">
     <label class="check" style="display:flex;gap:10px;align-items:center;margin-bottom:16px">
       <input type="checkbox" name="egosms_enabled" value="1" <?= $cfg['enabled'] ? 'checked' : '' ?>>
-      <span>Enable automatic SMS (expiry cron + payment received)</span>
+      <span>Enable automatic SMS (expiry cron + payment received) and custom / test sends</span>
     </label>
     <div class="form-grid">
       <div>
@@ -157,7 +250,7 @@ layout_admin_start('SMS', $user);
 </div>
 
 <div class="card form-wide" style="margin-bottom:24px">
-  <div class="card-head"><h2><?= icon('phone', 16) ?>Send test</h2></div>
+  <div class="card-head"><h2><?= icon('phone', 16) ?>Send soon-template test</h2></div>
   <form method="post" class="form-wide" style="padding-top:0">
     <?= csrf_field() ?>
     <input type="hidden" name="action" value="test">
@@ -168,38 +261,58 @@ layout_admin_start('SMS', $user);
       </div>
     </div>
     <div class="form-actions">
-      <button class="btn ghost" type="submit" <?= sms_egosms_ready() ? '' : 'disabled' ?>><?= icon('send', 16) ?>Send soon-template test</button>
+      <button class="btn ghost" type="submit" <?= sms_egosms_ready() ? '' : 'disabled' ?>><?= icon('send', 16) ?>Send test</button>
     </div>
   </form>
 </div>
 
-<?php if ($recent): ?>
-<div class="card">
-  <div class="card-head"><h2><?= icon('letter', 16) ?>Recent SMS</h2></div>
+<div class="card" id="sent">
+  <div class="card-head">
+    <h2><?= icon('letter', 16) ?>Sent messages</h2>
+    <span class="muted"><?= count($recent) ?> recent (auto + custom + test)</span>
+  </div>
+  <?php if (!$recent): ?>
+    <p class="empty" style="padding:0 22px 22px">No SMS logged yet. Cron, payments, tests, and custom sends appear here.</p>
+  <?php else: ?>
   <div class="table-wrap">
     <table class="data">
       <thead>
         <tr>
           <th>When</th>
           <th>Kind</th>
-          <th>Phone</th>
+          <th>To</th>
+          <th>Company</th>
           <th>Status</th>
           <th>Message</th>
         </tr>
       </thead>
       <tbody>
-        <?php foreach ($recent as $row): ?>
+        <?php foreach ($recent as $row):
+            $kind = (string) ($row['kind'] ?? '');
+            $when = (string) ($row['created_at'] ?? '');
+            $whenLabel = $when !== '' && function_exists('format_when') ? format_when($when) : substr($when, 0, 16);
+            $coName = trim((string) ($row['company_name'] ?? ''));
+            if ($coName === '' && (int) ($row['company_id'] ?? 0) > 0) {
+                $coName = '#' . (int) $row['company_id'];
+            }
+            $status = (string) ($row['status'] ?? '');
+            $err = trim((string) ($row['error'] ?? ''));
+            ?>
           <tr>
-            <td><?= h(substr((string) ($row['created_at'] ?? ''), 0, 16)) ?></td>
-            <td><?= h((string) ($row['kind'] ?? '')) ?></td>
+            <td><?= h($whenLabel) ?></td>
+            <td><?= h(sms_kind_label($kind)) ?></td>
             <td><?= h((string) ($row['phone'] ?? '')) ?></td>
-            <td><?= h((string) ($row['status'] ?? '')) ?><?php if (!empty($row['error'])): ?> <span class="muted"><?= h((string) $row['error']) ?></span><?php endif; ?></td>
+            <td><?= $coName !== '' ? h($coName) : '—' ?></td>
+            <td>
+              <span class="pill<?= $status === 'failed' ? ' bad' : ($status === 'sent' ? '' : ' warn') ?>"><?= h($status !== '' ? $status : '—') ?></span>
+              <?php if ($err !== ''): ?><div class="hint"><?= h($err) ?></div><?php endif; ?>
+            </td>
             <td><?= h((string) ($row['body'] ?? '')) ?></td>
           </tr>
         <?php endforeach; ?>
       </tbody>
     </table>
   </div>
+  <?php endif; ?>
 </div>
-<?php endif; ?>
 <?php layout_end(); ?>
