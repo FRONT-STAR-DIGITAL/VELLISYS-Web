@@ -3162,15 +3162,22 @@ html.print-preview .print-bar {
   line-height: 1.4;
   color: var(--muted);
 }
+.print-bar-tip.is-err {
+  color: #b42318;
+}
 .print-bar-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 10px;
   width: 100%;
 }
 html.print-preview .print-bar .btn {
-  flex: 1;
+  flex: 1 1 120px;
   min-height: 44px;
   justify-content: center;
+}
+html.print-preview .print-bar .btn[data-print-pdf] {
+  flex: 2 1 160px;
 }
 .bell-scrim {
   position: fixed;

@@ -935,13 +935,8 @@ function render_print_document_page(array $doc, bool $pdf = false): void
   <div class="print-bar" data-print-bar>
     <?php if ($thermal): ?>
       <p class="print-bar-tip" data-print-tip>
-        <?php if ((int) $thermalMm === 58): ?>
-          Pocket Bluetooth (MPT&nbsp;II and similar): tap Print - we send a true 58&nbsp;mm slip.
-          Choose your Bluetooth printer, margins none, scale 100%. Do not fit to page.
-        <?php else: ?>
-          Bluetooth: pair the printer in phone or computer settings first, then tap Print and choose it.
-          Paper 80&nbsp;mm, margins none, scale 100%&nbsp;/&nbsp;actual size. Do not fit to page.
-        <?php endif; ?>
+        Tap Print — on Chrome (Android or desktop) we send straight to your Bluetooth pocket printer.
+        We remember the last printer. Use System print only for Save as PDF or AirPrint.
       </p>
     <?php endif; ?>
     <div class="print-bar-actions">
@@ -960,8 +955,13 @@ function render_print_document_page(array $doc, bool $pdf = false): void
     </div>
   </div>
   <script src="<?= h(asset('js/sheet-fit.js')) ?>"></script>
-  <?php if ($thermal && (int) $thermalMm === 58): ?>
-  <script src="<?= h(asset('js/print-sheet.js')) ?>" data-html2pdf="<?= h(asset('js/vendor/html2pdf.bundle.min.js')) ?>" data-thermal-pdf-print="1"></script>
+  <?php if ($thermal): ?>
+  <script src="<?= h(asset('js/thermal-bluetooth.js')) ?>"></script>
+  <script
+    src="<?= h(asset('js/print-sheet.js')) ?>"
+    data-html2pdf="<?= h(asset('js/vendor/html2pdf.bundle.min.js')) ?>"
+    <?php if ((int) $thermalMm === 58): ?>data-thermal-pdf-print="1"<?php endif; ?>
+  ></script>
   <?php else: ?>
   <script src="<?= h(asset('js/print-sheet.js')) ?>"></script>
   <?php endif; ?>

@@ -1,6 +1,7 @@
 (function () {
   var savedHref = '';
   var thermalPdfBusy = false;
+  var btBusy = false;
   var strippedHrefs = [];
 
   function isIos() {
@@ -13,6 +14,17 @@
       || window.innerWidth
       || 0;
     return w > 0 && w < 900;
+  }
+  function btApi() {
+    return window.VellisysThermalBluetooth || null;
+  }
+  function btSupported() {
+    var api = btApi();
+    return !!(api && typeof api.supported === 'function' && api.supported());
+  }
+  function isThermalPrint() {
+    return !!(document.body && document.body.classList.contains('print-thermal'))
+      || !!document.querySelector('.invoice-sheet.sheet-thermal');
   }
   function markPages(root) {
     var sheet = (root || document).querySelector('.invoice-sheet');
@@ -198,6 +210,163 @@
       });
     });
   }
+
+  function setTip(text, isErr) {
+    var tip = document.querySelector('[data-print-tip]');
+    if (!tip) return;
+    tip.hidden = !text;
+    tip.textContent = text || '';
+    tip.classList.toggle('is-err', !!isErr);
+  }
+
+  function setPrimaryBusy(busy, label) {
+    var btn = document.querySelector('[data-print-pdf]');
+    var sys = document.querySelector('[data-print-system]');
+    var change = document.querySelector('[data-print-bt-change]');
+    if (btn) {
+      btn.disabled = !!busy;
+      if (busy) btn.setAttribute('aria-busy', 'true');
+      else btn.removeAttribute('aria-busy');
+      if (!btn.getAttribute('data-label-html')) {
+        btn.setAttribute('data-label-html', btn.innerHTML);
+      }
+      if (busy && label) {
+        // Keep icon if present; replace trailing text.
+        var icon = btn.querySelector('svg');
+        btn.textContent = '';
+        if (icon) btn.appendChild(icon);
+        btn.appendChild(document.createTextNode(' ' + label));
+      } else if (!busy && btn.getAttribute('data-label-html')) {
+        btn.innerHTML = btn.getAttribute('data-label-html');
+      }
+    }
+    if (sys) sys.disabled = !!busy;
+    if (change) change.disabled = !!busy;
+  }
+
+  function rememberedLabel(api) {
+    if (!api) return '';
+    if (api.isConnected && api.isConnected() && api.connectedLabel) {
+      return api.connectedLabel() || '';
+    }
+    if (api.rememberedName) {
+      var name = api.rememberedName();
+      if (name) return name;
+    }
+    // Id alone is enough — nameless MPT clones still reconnect by device id.
+    if (api.hasRememberedPrinter && api.hasRememberedPrinter()) return 'Bluetooth printer';
+    if (api.rememberedId && api.rememberedId()) return 'Bluetooth printer';
+    return '';
+  }
+
+  function updatePrintLabel() {
+    var btn = document.querySelector('[data-print-pdf]');
+    if (!btn || !isThermalPrint() || !btSupported()) return;
+    var api = btApi();
+    var name = rememberedLabel(api);
+    var icon = btn.querySelector('svg');
+    var label = name ? ('Print · ' + name) : 'Print';
+    btn.textContent = '';
+    if (icon) btn.appendChild(icon);
+    btn.appendChild(document.createTextNode(label));
+    btn.setAttribute('data-label-html', btn.innerHTML);
+  }
+
+  /**
+   * Phone-first chrome: one Print button, optional System print + Change printer.
+   * No multi-step wizard — desk staff stay on one primary tap.
+   */
+  function refreshBtChrome() {
+    if (!isThermalPrint()) return;
+    var actions = document.querySelector('.print-bar-actions');
+    var tip = document.querySelector('[data-print-tip]');
+    var canBt = btSupported();
+    var api = btApi();
+    var hasRemembered = !!(canBt && (
+      (api.hasRememberedPrinter && api.hasRememberedPrinter())
+      || (api.rememberedId && api.rememberedId())
+    ));
+    var remembered = hasRemembered ? rememberedLabel(api) : '';
+
+    if (canBt && actions) {
+      var sys = actions.querySelector('[data-print-system]');
+      if (!sys) {
+        sys = document.createElement('button');
+        sys.type = 'button';
+        sys.className = 'btn ghost';
+        sys.setAttribute('data-print-system', '1');
+        sys.textContent = 'System print';
+        var back = actions.querySelector('[data-print-back]');
+        if (back) actions.insertBefore(sys, back);
+        else actions.appendChild(sys);
+      }
+      var change = actions.querySelector('[data-print-bt-change]');
+      if (hasRemembered && !change) {
+        change = document.createElement('button');
+        change.type = 'button';
+        change.className = 'btn ghost';
+        change.setAttribute('data-print-bt-change', '1');
+        change.textContent = 'Change printer';
+        actions.insertBefore(change, sys);
+      } else if (!hasRemembered && change) {
+        change.remove();
+      }
+      updatePrintLabel();
+      if (tip) {
+        tip.classList.remove('is-err');
+        tip.hidden = false;
+        tip.textContent = hasRemembered
+          ? ('Ready for ' + (remembered || 'your Bluetooth printer') + '. Tap Print — we send straight to the Bluetooth printer. Use System print only for Save as PDF.')
+          : 'Tap Print and pick your Bluetooth printer once. Next time we reconnect automatically. Chrome on Android works best for pocket printers.';
+      }
+      return;
+    }
+
+    if (tip && isThermalPrint()) {
+      tip.classList.remove('is-err');
+      tip.hidden = false;
+      if (isIos()) {
+        tip.textContent = 'On iPhone/iPad use System print (or AirPrint). Direct Bluetooth pocket printers need Chrome on Android.';
+      } else {
+        tip.textContent = 'This browser cannot talk Bluetooth. Open the desk in Chrome (Android or desktop) for pocket printers — or tap Print for the system dialog.';
+      }
+    }
+  }
+
+  /**
+   * Pocket Bluetooth printers (MPT II etc.) are not Android print services —
+   * they never appear in the system dialog. Send ESC/POS over Web Bluetooth.
+   */
+  function printBluetooth(forceChooser) {
+    if (btBusy) return;
+    var api = btApi();
+    var sheet = document.querySelector('.invoice-sheet.sheet-thermal');
+    if (!api || !btSupported()) {
+      openSystemPrint();
+      return;
+    }
+    if (!sheet) {
+      setTip('No thermal receipt on this page.', true);
+      return;
+    }
+    btBusy = true;
+    setPrimaryBusy(true, 'Printing…');
+    setTip('Connecting to printer…', false);
+    clearFit();
+    api.printSheet(sheet, { forceChooser: !!forceChooser }).then(function (res) {
+      btBusy = false;
+      setPrimaryBusy(false);
+      refreshBtChrome();
+      setTip('Printed on ' + ((res && res.label) || 'Bluetooth printer') + '.', false);
+    }).catch(function (err) {
+      btBusy = false;
+      setPrimaryBusy(false);
+      refreshBtChrome();
+      var msg = api.friendlyError ? api.friendlyError(err) : String((err && err.message) || err || 'Print failed');
+      setTip(msg, true);
+    });
+  }
+
   /**
    * Pocket Bluetooth printers (MPT II etc.) often ignore HTML @page size and
    * shrink a 58mm slip onto A4. Print a real 58×Nmm PDF instead - 80mm keeps
@@ -326,15 +495,28 @@
     window.focus();
     window.print();
   }
-  function openPrint() {
+  /** System dialog / PDF path (Save as PDF, AirPrint, CUPS). */
+  function openSystemPrint() {
     if (useThermalPdfPrint()) {
       printThermalPdf();
       return;
     }
     openHtmlPrint();
   }
+  /**
+   * Primary Print: Bluetooth ESC/POS when Web Bluetooth is available on a
+   * thermal sheet; otherwise the existing system/PDF path.
+   */
+  function openPrint() {
+    if (isThermalPrint() && btSupported()) {
+      printBluetooth(false);
+      return;
+    }
+    openSystemPrint();
+  }
   window.addEventListener('beforeprint', function () {
     if (useThermalPdfPrint() && thermalPdfBusy) return;
+    if (btBusy) return;
     clearFit();
     scrubLocation();
     stripPrintUrls(document);
@@ -346,10 +528,6 @@
     window.setTimeout(applyScreenFit, 50);
   });
 
-  function isThermalPrint() {
-    return !!(document.body && document.body.classList.contains('print-thermal'))
-      || !!document.querySelector('.invoice-sheet.sheet-thermal');
-  }
   function goBack(btn) {
     var href = (btn && (btn.getAttribute('data-href') || btn.getAttribute('data-print-href'))) || '';
     if (href) {
@@ -376,6 +554,12 @@
     });
   }
   function autoOpenPrint() {
+    // Bluetooth needs a user gesture for the chooser / first reconnect.
+    // Auto-firing the system dialog is exactly what failed for MPT printers.
+    if (isThermalPrint() && btSupported()) {
+      refreshBtChrome();
+      return;
+    }
     // Preview stays visible underneath; only fire once the slip has size + images.
     var btn = document.querySelector('[data-print-pdf]');
     if (btn && useThermalPdfPrint()) {
@@ -384,13 +568,14 @@
     }
     var delay = isIos() ? 400 : (useThermalPdfPrint() ? 160 : 60);
     window.setTimeout(function () {
-      openPrint();
+      openSystemPrint();
     }, delay);
   }
   function boot() {
     applyScreenFit();
     window.setTimeout(applyScreenFit, 80);
     window.setTimeout(applyScreenFit, 300);
+    refreshBtChrome();
     document.addEventListener('click', function (e) {
       var back = e.target && e.target.closest ? e.target.closest('[data-print-back]') : null;
       if (back) {
@@ -398,14 +583,24 @@
         goBack(back);
         return;
       }
+      var change = e.target && e.target.closest ? e.target.closest('[data-print-bt-change]') : null;
+      if (change) {
+        e.preventDefault();
+        printBluetooth(true);
+        return;
+      }
+      var sys = e.target && e.target.closest ? e.target.closest('[data-print-system]') : null;
+      if (sys) {
+        e.preventDefault();
+        openSystemPrint();
+        return;
+      }
       var t = e.target && e.target.closest ? e.target.closest('[data-print-pdf]') : null;
       if (!t) return;
       e.preventDefault();
       openPrint();
     });
-    // Show the on-screen preview, then open the system print dialog as soon as
-    // logos/QR are ready - so Sale "Save and print" does not need a second tap.
-    // (Earlier auto-print fired before layout and produced blank jobs.)
+    // Show the on-screen preview, then open print when appropriate.
     document.documentElement.classList.add('print-preview');
     whenPrintReady(autoOpenPrint);
   }
