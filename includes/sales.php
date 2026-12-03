@@ -2193,6 +2193,40 @@ function sales_testing_company(int $companyId, ?int $agentId = null): ?array
  *
  * @return list<array<string, mixed>>
  */
+/**
+ * Agent clients renewing soon or already expired (same “soon” window as company_expiry_state: ≤31 days).
+ * Sorted like admin Expiring: active soon desks first (soonest), then newest expired.
+ *
+ * @return list<array<string,mixed>>
+ */
+function sales_expiring_companies_for_agent(int $agentId): array
+{
+    $out = [];
+    foreach (sales_onboarded_companies_for_agent($agentId) as $c) {
+        if (!in_array(company_expiry_state($c), ['soon', 'expired'], true)) {
+            continue;
+        }
+        $out[] = $c;
+    }
+    // Match admin Expiring: still-active “soon” desks first (soonest first),
+    // then expired (newest expiry first) so old lapses don’t bury renewals.
+    usort($out, static function (array $a, array $b): int {
+        $aExpired = company_expiry_state($a) === 'expired' ? 1 : 0;
+        $bExpired = company_expiry_state($b) === 'expired' ? 1 : 0;
+        if ($aExpired !== $bExpired) {
+            return $aExpired <=> $bExpired;
+        }
+        $ae = (string) ($a['expires_at'] ?? '');
+        $be = (string) ($b['expires_at'] ?? '');
+        $cmp = $aExpired === 1 ? strcmp($be, $ae) : strcmp($ae, $be);
+        if ($cmp !== 0) {
+            return $cmp;
+        }
+        return ((int) ($a['id'] ?? 0)) <=> ((int) ($b['id'] ?? 0));
+    });
+    return $out;
+}
+
 function sales_onboarded_companies_for_agent(int $agentId): array
 {
     if ($agentId < 1) {
