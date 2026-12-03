@@ -27,12 +27,13 @@
     label: ''
   };
   /**
-   * Per-bind token model:
-   * - Each bindDevice() gets its own { id, device, live } token.
-   * - Timeout/abort sets token.live = false and may disconnect THAT attempt.
-   * - A superseded bind must never clear a newer token's activeBind pointer
-   *   or gatt.disconnect() a device a newer retry is using.
+   * Cancellation model (two layers):
+   * - activeAttempt: whole reconnect (covers getDevices before any GATT).
+   * - activeBind: one bindDevice() GATT connect; superseded binds must not
+   *   clear a newer activeBind or disconnect a device a retry still owns.
    */
+  var attemptSeq = 0;
+  var activeAttempt = null;
   var bindSeq = 0;
   var activeBind = null;
 
@@ -87,6 +88,25 @@
     );
   }
 
+  function attemptLive(att) {
+    return !!(att && att.live);
+  }
+
+  /** Start a cancellable reconnect/print attempt (before getDevices). */
+  function beginAttempt() {
+    if (activeAttempt) activeAttempt.live = false;
+    activeAttempt = { id: ++attemptSeq, live: true };
+    return activeAttempt;
+  }
+
+  function abortActiveAttempt() {
+    if (activeAttempt) {
+      activeAttempt.live = false;
+      activeAttempt = null;
+    }
+    abortActiveBind();
+  }
+
   /** Start a bind attempt; becomes the sole activeBind. */
   function beginBind(device) {
     var prev = activeBind;
@@ -104,9 +124,8 @@
   }
 
   /**
-   * Abort the current bind attempt (timeout / give up before chooser).
-   * Marks the token dead and disconnects that device unless a newer live
-   * bind already owns it (should not happen while this is still active).
+   * Abort the current GATT bind (timeout / give up before chooser).
+   * Marks the token dead and disconnects that device.
    */
   function abortActiveBind() {
     var token = activeBind;
@@ -140,7 +159,7 @@
    */
   function teardownBeforeChooser() {
     var device = (activeBind && activeBind.device) || session.device;
-    abortActiveBind();
+    abortActiveAttempt();
     forceDisconnectDevice(device);
     forceDisconnectDevice(session.device);
     clearSessionFields();
@@ -148,7 +167,7 @@
 
   function disconnect() {
     var device = (activeBind && activeBind.device) || session.device;
-    abortActiveBind();
+    abortActiveAttempt();
     forceDisconnectDevice(device);
     forceDisconnectDevice(session.device);
     clearSessionFields();
@@ -234,19 +253,27 @@
     throw new Error('No writable printer characteristic was found on this device.');
   }
 
-  async function bindDevice(device) {
+  function assertAttempt(att) {
+    if (att && !att.live) {
+      throw new Error('reconnect-timeout');
+    }
+  }
+
+  async function bindDevice(device, att) {
     if (!device || !device.gatt) {
       throw new Error('The selected device does not support Bluetooth printing.');
     }
+    // Cancelled during getDevices (or earlier) — never open GATT.
+    assertAttempt(att);
     var token = beginBind(device);
     try {
       var server = device.gatt.connected ? device.gatt : await device.gatt.connect();
-      if (!token.live) {
+      if (!token.live || (att && !att.live)) {
         releaseSupersededBind(token);
         throw new Error('reconnect-timeout');
       }
       var characteristic = await findWritableCharacteristic(server);
-      if (!token.live) {
+      if (!token.live || (att && !att.live)) {
         releaseSupersededBind(token);
         throw new Error('reconnect-timeout');
       }
@@ -277,21 +304,32 @@
     }
   }
 
-  async function reconnectRemembered() {
+  /**
+   * Silent reconnect. `att` must be begun before the timeout clock starts so a
+   * cancel during getDevices prevents a late bindDevice from opening GATT.
+   */
+  async function reconnectRemembered(att) {
+    if (!attemptLive(att)) {
+      throw new Error('reconnect-timeout');
+    }
     if (!supported() || !navigator.bluetooth.getDevices) return null;
     var id = rememberedId();
     if (!id) return null;
     var devices = await navigator.bluetooth.getDevices();
+    assertAttempt(att);
     var match = devices.find(function (d) { return d.id === id; });
     if (!match) return null;
-    await bindDevice(match);
+    assertAttempt(att);
+    await bindDevice(match, att);
+    assertAttempt(att);
     return session;
   }
 
-  async function requestAndConnect() {
+  async function requestAndConnect(att) {
     if (!supported()) {
       throw new Error('Web Bluetooth is not available on this browser.');
     }
+    att = att || beginAttempt();
     var optionalServices = serviceUuids();
     var filters = [];
     var i;
@@ -313,7 +351,8 @@
         optionalServices: optionalServices
       });
     }
-    await bindDevice(device);
+    assertAttempt(att);
+    await bindDevice(device, att);
     return session;
   }
 
@@ -327,7 +366,8 @@
       var timer = setTimeout(function () {
         if (settled) return;
         settled = true;
-        abortActiveBind();
+        // Kill the whole attempt (including pre-bind getDevices) and any GATT.
+        abortActiveAttempt();
         reject(new Error(label || 'reconnect-timeout'));
       }, ms);
       promise.then(function (value) {
@@ -351,50 +391,53 @@
   async function ensureConnected(forceChooser) {
     if (!forceChooser && isConnected()) return session;
     if (!forceChooser && rememberedId()) {
+      var silent = beginAttempt();
       try {
-        var again = await withTimeout(reconnectRemembered(), 2500, 'reconnect-timeout');
+        var again = await withTimeout(reconnectRemembered(silent), 2500, 'reconnect-timeout');
         if (again && isConnected()) return again;
       } catch (e) {
         // Reconnect may have finished in the same tick as the timeout.
         if (isConnected()) return session;
         // Close any partial GATT before the chooser (Android blocks pairing otherwise).
+        // Also marks silent.live = false so a late getDevices→bind cannot open GATT.
         teardownBeforeChooser();
       }
     } else if (forceChooser) {
       teardownBeforeChooser();
     }
-    return requestAndConnect();
+    // Fresh attempt for the chooser — late silent reconnect stays dead.
+    return requestAndConnect(beginAttempt());
   }
 
   /**
    * Rebind the already-chosen device (no chooser). Used after canvas capture.
    * Always timed — a hung gatt.connect must not leave Print stuck on Printing….
-   * Retries use a new bind token so a late stale bind cannot kill the fallback.
+   * Retries use a new attempt+bind token so a late stale bind cannot kill the fallback.
    */
   async function ensureGattReady() {
     if (isConnected()) return session;
     var device = session.device;
     if (device && device.gatt) {
+      var first = beginAttempt();
       try {
-        await withTimeout(bindDevice(device), 4000, 'reconnect-timeout');
+        await withTimeout(bindDevice(device, first), 4000, 'reconnect-timeout');
         if (isConnected()) return session;
       } catch (e) {
         if (isConnected()) return session;
-        // Abort marks the first token dead; do not clear session.device id path —
-        // getDevices fallback needs remembered id. Drop only the dead handle.
-        abortActiveBind();
+        abortActiveAttempt();
         if (session.device === device && !isConnected()) {
           session.characteristic = null;
         }
       }
     }
     if (rememberedId()) {
+      var againAtt = beginAttempt();
       try {
-        var again = await withTimeout(reconnectRemembered(), 4000, 'reconnect-timeout');
+        var again = await withTimeout(reconnectRemembered(againAtt), 4000, 'reconnect-timeout');
         if (again && isConnected()) return again;
       } catch (e2) {
         if (isConnected()) return session;
-        abortActiveBind();
+        abortActiveAttempt();
       }
     }
     throw new Error('Lost the printer connection before sending. Tap Print again.');
