@@ -26,6 +26,10 @@
     characteristic: null,
     label: ''
   };
+  /** Bumped to invalidate late gatt.connect() results after a timeout/abort. */
+  var connectGen = 0;
+  /** Device currently mid-connect (may not be on session yet). */
+  var inflightDevice = null;
 
   function supported() {
     return !!(global.navigator && global.navigator.bluetooth && typeof global.navigator.bluetooth.requestDevice === 'function');
@@ -64,12 +68,35 @@
     disconnect();
   }
 
-  function disconnect() {
+  function forceDisconnectDevice(device) {
+    if (!device || !device.gatt) return;
     try {
-      if (session.device && session.device.gatt && session.device.gatt.connected) {
-        session.device.gatt.disconnect();
-      }
+      device.gatt.disconnect();
     } catch (e) {}
+  }
+
+  /**
+   * Cancel an in-flight silent reconnect. GATT connect keeps running after a
+   * Promise timeout unless we disconnect the device that was connecting
+   * (session.device is only set after bind finishes).
+   */
+  function abortInflightConnect() {
+    var device = inflightDevice;
+    if (!device) return false;
+    inflightDevice = null;
+    connectGen += 1;
+    forceDisconnectDevice(device);
+    if (session.device === device) {
+      session.device = null;
+      session.characteristic = null;
+      session.label = '';
+    }
+    return true;
+  }
+
+  function disconnect() {
+    abortInflightConnect();
+    forceDisconnectDevice(session.device);
     session.device = null;
     session.characteristic = null;
     session.label = '';
@@ -151,18 +178,32 @@
     if (!device || !device.gatt) {
       throw new Error('The selected device does not support Bluetooth printing.');
     }
-    var server = device.gatt.connected ? device.gatt : await device.gatt.connect();
-    var characteristic = await findWritableCharacteristic(server);
-    session.device = device;
-    session.characteristic = characteristic;
-    session.label = device.name || rememberedName() || 'Bluetooth printer';
-    remember(device);
-    device.addEventListener('gattserverdisconnected', function onDisc() {
-      if (session.device === device) {
-        session.characteristic = null;
+    var gen = connectGen;
+    inflightDevice = device;
+    try {
+      var server = device.gatt.connected ? device.gatt : await device.gatt.connect();
+      if (gen !== connectGen) {
+        forceDisconnectDevice(device);
+        throw new Error('reconnect-timeout');
       }
-    });
-    return session;
+      var characteristic = await findWritableCharacteristic(server);
+      if (gen !== connectGen) {
+        forceDisconnectDevice(device);
+        throw new Error('reconnect-timeout');
+      }
+      session.device = device;
+      session.characteristic = characteristic;
+      session.label = device.name || rememberedName() || 'Bluetooth printer';
+      remember(device);
+      device.addEventListener('gattserverdisconnected', function onDisc() {
+        if (session.device === device) {
+          session.characteristic = null;
+        }
+      });
+      return session;
+    } finally {
+      if (inflightDevice === device) inflightDevice = null;
+    }
   }
 
   async function reconnectRemembered() {
@@ -215,6 +256,9 @@
       var timer = setTimeout(function () {
         if (settled) return;
         settled = true;
+        // Abort the underlying gatt.connect so it cannot freeze the chooser
+        // or overwrite a printer the user picks next.
+        abortInflightConnect();
         reject(new Error(label || 'reconnect-timeout'));
       }, ms);
       promise.then(function (value) {
@@ -242,22 +286,46 @@
         var again = await withTimeout(reconnectRemembered(), 2500, 'reconnect-timeout');
         if (again && isConnected()) return again;
       } catch (e) {
-        disconnect();
+        // Reconnect may have finished in the same tick as the timeout.
+        if (isConnected()) return session;
+        abortInflightConnect();
+        session.device = null;
+        session.characteristic = null;
+        session.label = '';
       }
     }
     return requestAndConnect();
   }
 
-  /** Rebind the already-chosen device (no chooser). Used after canvas capture. */
+  /**
+   * Rebind the already-chosen device (no chooser). Used after canvas capture.
+   * Always timed — a hung gatt.connect must not leave Print stuck on Printing….
+   */
   async function ensureGattReady() {
     if (isConnected()) return session;
-    if (session.device && session.device.gatt) {
-      await bindDevice(session.device);
-      return session;
+    var device = session.device;
+    if (device && device.gatt) {
+      try {
+        await withTimeout(bindDevice(device), 4000, 'reconnect-timeout');
+        if (isConnected()) return session;
+      } catch (e) {
+        if (isConnected()) return session;
+        abortInflightConnect();
+        // Drop the stale session handle so getDevices fallback can run cleanly.
+        if (session.device === device) {
+          session.device = null;
+          session.characteristic = null;
+        }
+      }
     }
     if (rememberedId()) {
-      var again = await withTimeout(reconnectRemembered(), 4000, 'reconnect-timeout');
-      if (again && isConnected()) return again;
+      try {
+        var again = await withTimeout(reconnectRemembered(), 4000, 'reconnect-timeout');
+        if (again && isConnected()) return again;
+      } catch (e2) {
+        if (isConnected()) return session;
+        abortInflightConnect();
+      }
     }
     throw new Error('Lost the printer connection before sending. Tap Print again.');
   }
