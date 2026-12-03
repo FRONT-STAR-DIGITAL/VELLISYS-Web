@@ -26,10 +26,15 @@
     characteristic: null,
     label: ''
   };
-  /** Bumped to invalidate late gatt.connect() results after a timeout/abort. */
-  var connectGen = 0;
-  /** Device currently mid-connect (may not be on session yet). */
-  var inflightDevice = null;
+  /**
+   * Per-bind token model:
+   * - Each bindDevice() gets its own { id, device, live } token.
+   * - Timeout/abort sets token.live = false and may disconnect THAT attempt.
+   * - A superseded bind must never clear a newer token's activeBind pointer
+   *   or gatt.disconnect() a device a newer retry is using.
+   */
+  var bindSeq = 0;
+  var activeBind = null;
 
   function supported() {
     return !!(global.navigator && global.navigator.bluetooth && typeof global.navigator.bluetooth.requestDevice === 'function');
@@ -60,12 +65,10 @@
     return !!rememberedId();
   }
 
-  function forget() {
-    try {
-      localStorage.removeItem(STORAGE_ID);
-      localStorage.removeItem(STORAGE_NAME);
-    } catch (e) {}
-    disconnect();
+  function clearSessionFields() {
+    session.device = null;
+    session.characteristic = null;
+    session.label = '';
   }
 
   function forceDisconnectDevice(device) {
@@ -75,31 +78,85 @@
     } catch (e) {}
   }
 
-  /**
-   * Cancel an in-flight silent reconnect. GATT connect keeps running after a
-   * Promise timeout unless we disconnect the device that was connecting
-   * (session.device is only set after bind finishes).
-   */
-  function abortInflightConnect() {
-    var device = inflightDevice;
-    if (!device) return false;
-    inflightDevice = null;
-    connectGen += 1;
-    forceDisconnectDevice(device);
-    if (session.device === device) {
-      session.device = null;
-      session.characteristic = null;
-      session.label = '';
+  function newerBindOwnsDevice(token) {
+    return !!(
+      activeBind
+      && activeBind !== token
+      && activeBind.live
+      && activeBind.device === token.device
+    );
+  }
+
+  /** Start a bind attempt; becomes the sole activeBind. */
+  function beginBind(device) {
+    var prev = activeBind;
+    if (prev && prev.live) {
+      // Supersede without tearing down a same-device retry's radio link.
+      prev.live = false;
+      if (prev.device !== device) {
+        forceDisconnectDevice(prev.device);
+        if (session.device === prev.device) clearSessionFields();
+      }
     }
+    var token = { id: ++bindSeq, device: device, live: true };
+    activeBind = token;
+    return token;
+  }
+
+  /**
+   * Abort the current bind attempt (timeout / give up before chooser).
+   * Marks the token dead and disconnects that device unless a newer live
+   * bind already owns it (should not happen while this is still active).
+   */
+  function abortActiveBind() {
+    var token = activeBind;
+    if (!token) return false;
+    token.live = false;
+    if (activeBind === token) activeBind = null;
+    forceDisconnectDevice(token.device);
+    if (session.device === token.device) clearSessionFields();
     return true;
   }
 
-  function disconnect() {
-    abortInflightConnect();
+  /**
+   * Stale bind settled after abort/timeout. Never tear down a newer retry
+   * on the same device; only disconnect if nobody else owns it.
+   */
+  function releaseSupersededBind(token) {
+    if (!token) return;
+    token.live = false;
+    if (activeBind === token) activeBind = null;
+    if (newerBindOwnsDevice(token)) return;
+    forceDisconnectDevice(token.device);
+    if (session.device === token.device) clearSessionFields();
+  }
+
+  /**
+   * Drop any partial GATT before opening the system chooser so Android is
+   * not stuck on an open link from a failed reconnect.
+   */
+  function teardownBeforeChooser() {
+    var device = (activeBind && activeBind.device) || session.device;
+    abortActiveBind();
+    forceDisconnectDevice(device);
     forceDisconnectDevice(session.device);
-    session.device = null;
-    session.characteristic = null;
-    session.label = '';
+    clearSessionFields();
+  }
+
+  function disconnect() {
+    var device = (activeBind && activeBind.device) || session.device;
+    abortActiveBind();
+    forceDisconnectDevice(device);
+    forceDisconnectDevice(session.device);
+    clearSessionFields();
+  }
+
+  function forget() {
+    try {
+      localStorage.removeItem(STORAGE_ID);
+      localStorage.removeItem(STORAGE_NAME);
+    } catch (e) {}
+    disconnect();
   }
 
   function isConnected() {
@@ -178,17 +235,16 @@
     if (!device || !device.gatt) {
       throw new Error('The selected device does not support Bluetooth printing.');
     }
-    var gen = connectGen;
-    inflightDevice = device;
+    var token = beginBind(device);
     try {
       var server = device.gatt.connected ? device.gatt : await device.gatt.connect();
-      if (gen !== connectGen) {
-        forceDisconnectDevice(device);
+      if (!token.live) {
+        releaseSupersededBind(token);
         throw new Error('reconnect-timeout');
       }
       var characteristic = await findWritableCharacteristic(server);
-      if (gen !== connectGen) {
-        forceDisconnectDevice(device);
+      if (!token.live) {
+        releaseSupersededBind(token);
         throw new Error('reconnect-timeout');
       }
       session.device = device;
@@ -201,8 +257,20 @@
         }
       });
       return session;
+    } catch (err) {
+      // Still the live owner: tear down partial GATT (e.g. connect ok, no write char)
+      // so a following chooser is not blocked on Android.
+      if (token.live) {
+        token.live = false;
+        forceDisconnectDevice(device);
+        if (session.device === device) clearSessionFields();
+      } else {
+        releaseSupersededBind(token);
+      }
+      throw err;
     } finally {
-      if (inflightDevice === device) inflightDevice = null;
+      // Never clear a newer retry's activeBind pointer.
+      if (activeBind === token) activeBind = null;
     }
   }
 
@@ -256,9 +324,7 @@
       var timer = setTimeout(function () {
         if (settled) return;
         settled = true;
-        // Abort the underlying gatt.connect so it cannot freeze the chooser
-        // or overwrite a printer the user picks next.
-        abortInflightConnect();
+        abortActiveBind();
         reject(new Error(label || 'reconnect-timeout'));
       }, ms);
       promise.then(function (value) {
@@ -288,11 +354,11 @@
       } catch (e) {
         // Reconnect may have finished in the same tick as the timeout.
         if (isConnected()) return session;
-        abortInflightConnect();
-        session.device = null;
-        session.characteristic = null;
-        session.label = '';
+        // Close any partial GATT before the chooser (Android blocks pairing otherwise).
+        teardownBeforeChooser();
       }
+    } else if (forceChooser) {
+      teardownBeforeChooser();
     }
     return requestAndConnect();
   }
@@ -300,6 +366,7 @@
   /**
    * Rebind the already-chosen device (no chooser). Used after canvas capture.
    * Always timed — a hung gatt.connect must not leave Print stuck on Printing….
+   * Retries use a new bind token so a late stale bind cannot kill the fallback.
    */
   async function ensureGattReady() {
     if (isConnected()) return session;
@@ -310,10 +377,10 @@
         if (isConnected()) return session;
       } catch (e) {
         if (isConnected()) return session;
-        abortInflightConnect();
-        // Drop the stale session handle so getDevices fallback can run cleanly.
-        if (session.device === device) {
-          session.device = null;
+        // Abort marks the first token dead; do not clear session.device id path —
+        // getDevices fallback needs remembered id. Drop only the dead handle.
+        abortActiveBind();
+        if (session.device === device && !isConnected()) {
           session.characteristic = null;
         }
       }
@@ -324,7 +391,7 @@
         if (again && isConnected()) return again;
       } catch (e2) {
         if (isConnected()) return session;
-        abortInflightConnect();
+        abortActiveBind();
       }
     }
     throw new Error('Lost the printer connection before sending. Tap Print again.');
