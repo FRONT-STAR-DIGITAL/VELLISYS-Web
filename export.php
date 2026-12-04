@@ -82,7 +82,7 @@ if ($type === 'document') {
     $cur = doc_currency($doc);
     $rows = [
         ['Document', $doc['number']],
-        ['Kind', kind_meta($doc['kind'])['singular'] ?? $doc['kind']],
+        ['Kind', kind_meta((string) ($doc['kind'] ?? ''))['singular'] ?? (string) ($doc['kind'] ?? '')],
         ['Date', format_date($doc['date'])],
         ...(function_exists('document_shows_due_date') && document_shows_due_date($doc)
             ? [['Due', format_date((string) ($doc['due_date'] ?? ''))]]
@@ -157,7 +157,19 @@ if ($type === 'reports') {
         $rows[] = ['Expense', $d['number'], $d['party_name'], format_date($d['date']), $d['totals']['net'], $d['totals']['vat'], $d['totals']['total'], $d['balance'], invoice_status_label($d), doc_currency($d)];
     }
     foreach (list_documents('receipt') as $d) {
-        $rows[] = ['Receipt', $d['number'], $d['party_name'], format_date($d['date']), $d['totals']['net'], $d['totals']['vat'], $d['allocated_amount'] ?: $d['totals']['total'], receipt_list_due($d), invoice_status_label($d), doc_currency($d)];
+        $totals = $d['totals'] ?? [];
+        $rows[] = [
+            'Receipt',
+            $d['number'] ?? '',
+            $d['party_name'] ?? '',
+            format_date(isset($d['date']) ? (string) $d['date'] : null),
+            $totals['net'] ?? 0,
+            $totals['vat'] ?? 0,
+            receipt_received_amount($d),
+            receipt_list_due($d),
+            invoice_status_label($d),
+            doc_currency($d),
+        ];
     }
     $tax = report_tax_payable();
     foreach ($tax['lines'] as $line) {

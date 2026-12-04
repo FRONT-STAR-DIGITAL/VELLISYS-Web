@@ -3099,10 +3099,11 @@ function send_document_print_pdf(array $doc): bool
 function document_share_message(array $doc): string
 {
     $brand = branding();
-    $meta = kind_meta($doc['kind']);
-    $text = $meta['singular'] . ' ' . $doc['number'] . ' from ' . $brand['name'];
-    $total = (float) ($doc['totals']['total'] ?? $doc['paid'] ?? 0);
-    if (!in_array($doc['kind'] ?? '', ['letter', 'custom', 'delivery'], true) && $total > 0) {
+    $kind = (string) ($doc['kind'] ?? '');
+    $meta = kind_meta($kind);
+    $text = $meta['singular'] . ' ' . (string) ($doc['number'] ?? '') . ' from ' . $brand['name'];
+    $total = (float) (($doc['totals'] ?? [])['total'] ?? ($doc['paid'] ?? 0));
+    if (!in_array($kind, ['letter', 'custom', 'delivery'], true) && $total > 0) {
         $text .= ' (' . money($total, doc_currency($doc)) . ')';
     }
     return $text . '. Open the sheet: ' . document_share_url($doc);
@@ -3143,9 +3144,11 @@ function document_mailto_url(array $doc): string
 {
     $to = (string) ($doc['party_email'] ?? '');
     $brand = branding();
-    $meta = kind_meta($doc['kind']);
-    $subject = $meta['singular'] . ' ' . $doc['number'] . ' from ' . $brand['name'];
-    $body = 'Dear ' . ($doc['party_name'] ?? '') . ",\n\nPlease find " . strtolower($meta['singular']) . ' ' . $doc['number'] . ".\n\n" . document_share_url($doc) . "\n\nKind regards,\n" . $brand['name'];
+    $kind = (string) ($doc['kind'] ?? '');
+    $meta = kind_meta($kind);
+    $number = (string) ($doc['number'] ?? '');
+    $subject = $meta['singular'] . ' ' . $number . ' from ' . $brand['name'];
+    $body = 'Dear ' . ($doc['party_name'] ?? '') . ",\n\nPlease find " . strtolower($meta['singular']) . ' ' . $number . ".\n\n" . document_share_url($doc) . "\n\nKind regards,\n" . $brand['name'];
     $href = 'mailto:' . rawurlencode($to);
     $href .= '?subject=' . rawurlencode($subject) . '&body=' . rawurlencode($body);
     return $href;
@@ -3157,7 +3160,10 @@ function receipt_settlement(array $doc): ?array
         return null;
     }
     $received = receipt_received_amount($doc);
-    $charge = (float) (($doc['totals']['total'] ?? document_totals($doc)['total'] ?? 0));
+    $charge = (float) (($doc['totals'] ?? [])['total'] ?? 0);
+    if ($charge <= 0 && (int) ($doc['id'] ?? 0) > 0) {
+        $charge = (float) (document_totals($doc)['total'] ?? 0);
+    }
     $saleReceipt = receipt_is_sale($doc);
     if ($saleReceipt) {
         if ($charge > 0 && $received > $charge + 0.009) {
@@ -3269,7 +3275,14 @@ function receipt_received_amount(array $doc): float
     if ($received > 0) {
         return $received;
     }
-    return (float) (($doc['totals']['total'] ?? document_totals($doc)['total'] ?? 0));
+    $fromTotals = (float) (($doc['totals'] ?? [])['total'] ?? 0);
+    if ($fromTotals > 0) {
+        return $fromTotals;
+    }
+    if ((int) ($doc['id'] ?? 0) > 0) {
+        return (float) (document_totals($doc)['total'] ?? 0);
+    }
+    return 0.0;
 }
 
 function payments_on_document(int $relatedId, string $toCurrency, ?int $exceptReceiptId = null): float
@@ -4248,17 +4261,18 @@ function render_pdf_download_link(array $doc, string $class = 'btn ghost sm', bo
 
 function render_doc_actions(array $doc, bool $labeled = false, bool $includeRemind = true): void
 {
-    $id = (int) $doc['id'];
+    $id = (int) ($doc['id'] ?? 0);
+    $kind = (string) ($doc['kind'] ?? '');
     $void = ($doc['status'] ?? '') === 'void';
     $cls = $labeled ? 'btn ghost sm' : 'btn ghost sm icon-only';
     $pri = $labeled ? 'btn sm' : 'btn sm icon-only';
     $dang = $labeled ? 'btn danger sm' : 'btn danger sm icon-only';
     ?>
     <div class="actions doc-toolbar">
-      <?php if ($labeled && $doc['kind'] !== 'letter'): ?>
+      <?php if ($labeled && $kind !== 'letter'): ?>
         <a class="<?= $cls ?>" href="<?= h(url('export.php?type=document&id=' . $id)) ?>" title="CSV" aria-label="CSV"><?= icon('download', 15) ?> CSV</a>
       <?php endif; ?>
-      <?php if ($doc['kind'] === 'letter'): ?>
+      <?php if ($kind === 'letter'): ?>
         <a class="<?= $cls ?>" href="<?= h(url('letter_docx.php?id=' . $id)) ?>" title="Download Word" aria-label="Download Word"><?= icon('download', 15) ?><?php if ($labeled): ?> Word<?php endif; ?></a>
       <?php endif; ?>
       <?php if (!$labeled): ?>
@@ -4277,7 +4291,7 @@ function render_doc_actions(array $doc, bool $labeled = false, bool $includeRemi
           title="Share on WhatsApp"
           aria-label="Share on WhatsApp"
         ><?= icon('whatsapp', 15) ?><?php if ($labeled): ?> WhatsApp<?php endif; ?></a>
-        <?php if ($doc['kind'] === 'quotation'): ?>
+        <?php if ($kind === 'quotation'): ?>
           <form method="post" action="<?= h(url('document_action.php')) ?>">
             <?= csrf_field() ?>
             <input type="hidden" name="id" value="<?= $id ?>">
@@ -4285,14 +4299,14 @@ function render_doc_actions(array $doc, bool $labeled = false, bool $includeRemi
             <button class="<?= $pri ?>" type="submit" title="Make invoice" aria-label="Make invoice"><?= icon('convert', 15) ?><?php if ($labeled): ?> Invoice<?php endif; ?></button>
           </form>
         <?php endif; ?>
-        <?php if ($doc['kind'] === 'invoice' && document_is_open_debtor($doc)): ?>
+        <?php if ($kind === 'invoice' && document_is_open_debtor($doc)): ?>
           <a class="<?= $pri ?>" href="<?= h(url('document_action.php?receive=' . $id)) ?>" title="Receipt" aria-label="Receipt"><?= icon('receipt', 15) ?><?php if ($labeled): ?> Receipt<?php endif; ?></a>
         <?php endif; ?>
         <?php if ($includeRemind) { render_remind_button($doc, $labeled); } ?>
-        <?php if ($doc['kind'] === 'receipt'): ?>
+        <?php if ($kind === 'receipt'): ?>
           <?php render_make_payment_button($doc, $labeled); ?>
         <?php endif; ?>
-        <?php if ($doc['kind'] === 'expense' && (function_exists('document_due_amount') ? document_due_amount($doc) : (float) ($doc['balance'] ?? 0)) > 0.009): ?>
+        <?php if ($kind === 'expense' && (function_exists('document_due_amount') ? document_due_amount($doc) : (float) ($doc['balance'] ?? 0)) > 0.009): ?>
           <?php if ($labeled): ?>
             <?php render_make_payment_button($doc, true); ?>
           <?php else: ?>
@@ -4323,24 +4337,26 @@ function render_doc_actions(array $doc, bool $labeled = false, bool $includeRemi
 
 function invoice_status_label(array $doc): string
 {
-    if ($doc['status'] === 'void') {
+    $kind = (string) ($doc['kind'] ?? '');
+    $status = (string) ($doc['status'] ?? '');
+    if ($status === 'void') {
         return 'Void';
     }
-    if (($doc['kind'] ?? '') === 'receipt') {
+    if ($kind === 'receipt') {
         return receipt_list_due($doc) > 0.009 ? 'Partially cleared' : 'Cleared';
     }
-    if (!in_array($doc['kind'], ['invoice', 'expense'], true)) {
-        return ucfirst($doc['status']);
+    if (!in_array($kind, ['invoice', 'expense'], true)) {
+        return ucfirst($status !== '' ? $status : 'issued');
     }
-    $balance = $doc['balance'] ?? ($doc['kind'] === 'expense' ? expense_balance($doc) : invoice_balance($doc));
+    $balance = $doc['balance'] ?? ($kind === 'expense' ? expense_balance($doc) : invoice_balance($doc));
     if ($balance <= 0) {
         return 'Paid';
     }
-    $paid = $doc['paid'] ?? ($doc['kind'] === 'expense' ? expense_paid((int) $doc['id']) : invoice_paid((int) $doc['id']));
+    $paid = $doc['paid'] ?? ($kind === 'expense' ? expense_paid((int) ($doc['id'] ?? 0)) : invoice_paid((int) ($doc['id'] ?? 0)));
     if ($paid > 0) {
         return 'Part paid';
     }
-    if ($doc['kind'] === 'invoice' && !empty($doc['due_date']) && $doc['due_date'] < today()) {
+    if ($kind === 'invoice' && !empty($doc['due_date']) && $doc['due_date'] < today()) {
         return 'Overdue';
     }
     return 'Issued';

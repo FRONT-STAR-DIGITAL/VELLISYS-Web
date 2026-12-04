@@ -268,7 +268,7 @@ $docTpl = $existing
     : (function_exists('doc_template_default_for_kind') ? doc_template_default_for_kind($kind) : doc_template_key(['kind' => $kind]));
 $allocValue = '';
 if ($existing) {
-    $allocRaw = $existing['allocated_amount'] ?: ($existing['totals']['total'] ?? '');
+    $allocRaw = ($existing['allocated_amount'] ?? null) ?: (($existing['totals'] ?? [])['total'] ?? '');
     if ($allocRaw !== '' && $allocRaw !== null) {
         $allocValue = money_input_value((float) $allocRaw, $docCurrency);
     }

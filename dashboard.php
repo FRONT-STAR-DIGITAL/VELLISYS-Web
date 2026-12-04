@@ -140,7 +140,7 @@ foreach ($receipts as $d) {
     if (($d['related_kind'] ?? '') === 'expense') {
         continue;
     }
-    $amt = convert_money((float) ($d['allocated_amount'] ?: $d['totals']['total']), doc_currency($d), $base);
+    $amt = convert_money(receipt_received_amount($d), doc_currency($d), $base);
     $date = (string) ($d['date'] ?? '');
     $cashHalf += $amt;
     if ($date >= $from && $date <= $to) {
@@ -214,7 +214,7 @@ foreach ($receipts as $d) {
     }
     $key = substr((string) $d['date'], 0, 7);
     if (isset($months[$key])) {
-        $months[$key]['cash'] += convert_money((float) ($d['allocated_amount'] ?: $d['totals']['total']), doc_currency($d), $base);
+        $months[$key]['cash'] += convert_money(receipt_received_amount($d), doc_currency($d), $base);
     }
 }
 

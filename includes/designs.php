@@ -29,7 +29,7 @@ function sheet_data(array $brand, array $doc): array
     } elseif (($doc['kind'] ?? '') === 'letter') {
         $heading = letter_heading($doc);
     } else {
-        $heading = kind_meta($doc['kind'])['heading'];
+        $heading = kind_meta((string) ($doc['kind'] ?? ''))['heading'];
     }
     return [
         'brand' => $brand,

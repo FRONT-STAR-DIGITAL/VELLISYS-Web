@@ -510,7 +510,13 @@ function branch_performance_for_range(string $from, string $to): array
             }
         } elseif ($kind === 'receipt') {
             $rows[$bid]['receipts']++;
-            $amt = convert_money((float) ($d['allocated_amount'] ?: ($d['totals']['total'] ?? 0)), $cur, $base);
+            $amt = convert_money(
+                function_exists('receipt_received_amount')
+                    ? receipt_received_amount($d)
+                    : (float) (($d['allocated_amount'] ?? null) ?: (($d['totals'] ?? [])['total'] ?? 0)),
+                $cur,
+                $base
+            );
             if (($d['related_kind'] ?? '') === 'expense') {
                 $rows[$bid]['cash_out'] += $amt;
             } else {

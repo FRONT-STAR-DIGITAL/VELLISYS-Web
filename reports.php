@@ -92,7 +92,7 @@ arsort($byCat);
 $cashIn = 0;
 $cashOut = 0;
 foreach ($receipts as $d) {
-    $amt = convert_money((float) ($d['allocated_amount'] ?: $d['totals']['total']), doc_currency($d), $base);
+    $amt = convert_money(receipt_received_amount($d), doc_currency($d), $base);
     if (($d['related_kind'] ?? '') === 'expense') {
         $cashOut += $amt;
     } else {
@@ -194,7 +194,7 @@ foreach ($receipts as $d) {
         continue;
     }
     $key = substr((string) $d['date'], 0, 10);
-    $series[$key]['cash'] += convert_money((float) ($d['allocated_amount'] ?: $d['totals']['total']), doc_currency($d), $base);
+    $series[$key]['cash'] += convert_money(receipt_received_amount($d), doc_currency($d), $base);
 }
 $period = period_range();
 $from = $period['from'] !== '' ? $period['from'] : '1970-01-01';
@@ -598,22 +598,22 @@ $kindLabel = static fn (string $k): string => match ($k) {
       </thead>
       <tbody>
         <?php foreach ($taxReport['lines'] as $line):
-            $kindLabel = match ($line['kind']) {
+            $kindLabel = match ((string) ($line['kind'] ?? '')) {
                 'expense' => 'Expense',
                 'receipt' => 'Receipt',
                 default => 'Invoice',
             };
-            $receipts = $line['receipts'];
+            $lineReceipts = is_array($line['receipts'] ?? null) ? $line['receipts'] : [];
             ?>
           <tr>
-            <td><?= h(format_date($line['date'])) ?></td>
-            <td class="mono"><a href="<?= h(url('document_view.php?id=' . $line['id'])) ?>"><?= h($line['number']) ?></a><span class="hint"> <?= h($kindLabel) ?></span></td>
+            <td><?= h(format_date($line['date'] ?? null)) ?></td>
+            <td class="mono"><a href="<?= h(url('document_view.php?id=' . (int) ($line['id'] ?? 0))) ?>"><?= h((string) ($line['number'] ?? '')) ?></a><span class="hint"> <?= h($kindLabel) ?></span></td>
             <td class="mono">
-              <?php if (!$receipts): ?>
+              <?php if (!$lineReceipts): ?>
                 <span class="hint">Not collected</span>
               <?php else: ?>
-                <?php foreach ($receipts as $i => $rcpt): ?>
-                  <?= $i > 0 ? ', ' : '' ?><a href="<?= h(url('document_view.php?id=' . $rcpt['id'])) ?>"><?= h($rcpt['number']) ?></a>
+                <?php foreach ($lineReceipts as $i => $rcpt): ?>
+                  <?= $i > 0 ? ', ' : '' ?><a href="<?= h(url('document_view.php?id=' . (int) ($rcpt['id'] ?? 0))) ?>"><?= h((string) ($rcpt['number'] ?? '')) ?></a>
                 <?php endforeach; ?>
               <?php endif; ?>
             </td>
@@ -659,11 +659,11 @@ $kindLabel = static fn (string $k): string => match ($k) {
       <tbody>
         <?php foreach ($receipts as $d): ?>
           <tr>
-            <td class="mono"><a href="<?= h(url('document_view.php?id=' . $d['id'])) ?>"><?= h($d['number']) ?></a></td>
-            <td><?= h($d['party_name']) ?></td>
-            <td><?= h(format_date($d['date'])) ?></td>
+            <td class="mono"><a href="<?= h(url('document_view.php?id=' . (int) ($d['id'] ?? 0))) ?>"><?= h((string) ($d['number'] ?? '')) ?></a></td>
+            <td><?= h((string) ($d['party_name'] ?? '')) ?></td>
+            <td><?= h(format_date(isset($d['date']) ? (string) $d['date'] : null)) ?></td>
             <td><?= ($d['related_kind'] ?? '') === 'expense' ? 'Supplier payment' : 'Receipt' ?></td>
-            <td class="right mono"><?= h(ugx($d['allocated_amount'] ?: $d['totals']['total'])) ?></td>
+            <td class="right mono"><?= h(ugx(receipt_received_amount($d))) ?></td>
             <td class="row-actions"><?php render_doc_actions($d); ?></td>
           </tr>
         <?php endforeach; ?>
