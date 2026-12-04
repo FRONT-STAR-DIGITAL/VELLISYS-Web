@@ -401,7 +401,7 @@ layout_start('Settings', $user);
   <div class="settings-stack">
     <section class="card settings-card" id="account">
       <h2><?= icon('lock') ?>Signed-in account</h2>
-      <p class="lede">This is who is using the desk. Change your own password below. Outgoing mail leaves from the company mailbox Vellisys assigned. Only a Vellisys admin can change that mailbox.</p>
+      <p class="lede">This is who is using the desk. Change your own password below.</p>
       <div class="account-chip">
         <?= icon('user', 22) ?>
         <div>
@@ -412,25 +412,10 @@ layout_start('Settings', $user);
       <div class="settings-account-actions">
         <a class="btn sm" href="<?= h(url('account.php')) ?>"><?= icon('lock', 14) ?>Change my password</a>
       </div>
-      <?php
-        $deskCompany = db_one('SELECT * FROM companies WHERE id = ?', 'i', [current_company_id()]);
-        $sendAcct = $deskCompany ? company_mail_account($deskCompany) : null;
-      ?>
-      <div class="account-chip" style="margin-top:12px">
-        <?= icon('send', 22) ?>
-        <div>
-          <strong>Sending mailbox</strong>
-          <?php if ($sendAcct): ?>
-            <span><?= h($sendAcct['from_name']) ?> · <?= h($sendAcct['from_email']) ?> (locked · via <?= h((string) ($sendAcct['host'] ?? '')) ?>)</span>
-          <?php else: ?>
-            <span>Not assigned yet. Ask Vellisys to set Hostinger, Titan, Gmail or Yahoo on the company Sending mailbox. You can still print and share a link.</span>
-          <?php endif; ?>
-        </div>
-      </div>
     </section>
 
     <?php
-      $financeCo = $deskCompany ?: db_one('SELECT * FROM companies WHERE id = ?', 'i', [current_company_id()]);
+      $financeCo = db_one('SELECT * FROM companies WHERE id = ?', 'i', [current_company_id()]);
       $deskStatus = function_exists('company_desk_status_summary')
           ? company_desk_status_summary($financeCo ?: [])
           : ['key' => 'unknown', 'label' => 'Unknown', 'detail' => '', 'tone' => 'muted'];
