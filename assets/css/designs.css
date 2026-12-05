@@ -76,6 +76,23 @@
 .d-party-block.d-party-cols {
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) !important;
 }
+/* Name on its own full-width row; Tel / Email / etc. share columns below. */
+.d-party-block.has-name-full {
+  row-gap: 3px;
+}
+.d-party-block.has-name-full > .d-party-name-row {
+  grid-column: 1 / -1;
+  min-width: 0;
+  white-space: normal;
+  flex-wrap: wrap;
+}
+.d-party-block.has-name-full > .d-party-name-row .d-party-v {
+  overflow: visible;
+  text-overflow: unset;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
 .d-party-col {
   display: grid;
   gap: 3px;
@@ -1752,6 +1769,14 @@ body.print-thermal[data-thermal-mm="58"] .invoice-sheet.sheet-thermal-minimal {
 }
 .slip-line.slip-wide { flex-wrap: wrap; }
 .slip-line.slip-wide span { min-width: 40%; }
+.slip-line.slip-lead {
+  flex-wrap: wrap;
+}
+.slip-line.slip-lead span {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
 .slip-fields {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -2021,6 +2046,7 @@ body.print-thermal[data-thermal-mm="58"] .invoice-sheet.sheet-thermal-minimal {
 }
 .sheet-trade .trade-ms {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   gap: 8px;
   margin: 0 0 12px;
@@ -2031,10 +2057,14 @@ body.print-thermal[data-thermal-mm="58"] .invoice-sheet.sheet-thermal-minimal {
 .sheet-trade .trade-ms-line,
 .sheet-trade .trade-ms > b {
   flex: 1 1 auto;
+  min-width: 0;
   border-bottom: 1px dotted #555;
   min-height: 1.2em;
   font-weight: 700;
   padding-bottom: 1px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 .sheet-trade .trade-lines {
   width: 100%;

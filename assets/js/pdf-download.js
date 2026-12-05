@@ -279,11 +279,29 @@
         meta.style.width = '100%';
       }
     }
-    var parties = clonedDoc.querySelectorAll('.d-party-block.d-party-cols');
+    var parties = clonedDoc.querySelectorAll('.d-party-block.d-party-cols, .d-party-block.has-name-full');
     for (var p = 0; p < parties.length; p++) {
-      parties[p].style.display = 'grid';
-      parties[p].style.gridTemplateColumns = 'minmax(0, 1fr) minmax(0, 1fr)';
-      parties[p].style.width = '100%';
+      var block = parties[p];
+      block.style.display = 'grid';
+      block.style.width = '100%';
+      if (block.classList.contains('d-party-cols')) {
+        block.style.gridTemplateColumns = 'minmax(0, 1fr) minmax(0, 1fr)';
+      }
+      var nameRow = block.querySelector(':scope > .d-party-name-row');
+      if (nameRow) {
+        nameRow.style.gridColumn = '1 / -1';
+        nameRow.style.minWidth = '0';
+        nameRow.style.whiteSpace = 'normal';
+        nameRow.style.flexWrap = 'wrap';
+        var nameVal = nameRow.querySelector('.d-party-v');
+        if (nameVal) {
+          nameVal.style.overflow = 'visible';
+          nameVal.style.textOverflow = 'unset';
+          nameVal.style.whiteSpace = 'normal';
+          nameVal.style.overflowWrap = 'anywhere';
+          nameVal.style.wordBreak = 'break-word';
+        }
+      }
     }
 
     var auths = clonedDoc.querySelectorAll('.doc-authenticity');

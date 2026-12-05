@@ -524,10 +524,12 @@ function render_line_table(array $doc, string $color, string $tint, array $opts 
     <?php
 }
 
-function render_party_contact(array $doc, bool $singleColumn = false, bool $nameFullRow = false): void
+function render_party_contact(array $doc, bool $singleColumn = false, bool $nameFullRow = true): void
 {
     $lines = function_exists('document_party_to_lines') ? document_party_to_lines($doc) : [];
     $nameLine = null;
+    // Name (person or company) always gets its own full-width row so long
+    // values wrap instead of sharing a column with Email/Tel and truncating.
     if ($nameFullRow && $lines !== []) {
         foreach ($lines as $i => $line) {
             $lab = mb_strtolower(trim((string) ($line['label'] ?? '')));
