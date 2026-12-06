@@ -188,8 +188,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } else {
             $msg = 'SMS ' . (!empty($done['enabled']) ? 'enabled' : 'disabled')
                 . ' · ' . (int) ($done['credits'] ?? 0) . ' credits remaining';
-            if ($topUp > 0) {
-                $msg .= ' (added ' . $topUp . ')';
+            if ($topUp !== 0) {
+                $msg .= ' (adjusted ' . ($topUp > 0 ? '+' : '') . $topUp . ')';
             }
             flash($msg . '.');
             redirect('admin_company.php?id=' . $id . '#sms-credits');
@@ -1050,9 +1050,9 @@ $locUgRegion = in_array($locRegion, uganda_regions(), true) ? $locRegion : '';
       <p class="hint">1 credit = 1 SMS ≤160 characters (priced ~45 UGX commercially).</p>
     </div>
     <div>
-      <label for="sms_topup">Top up credits</label>
-      <input id="sms_topup" name="sms_topup" type="number" min="0" max="100000" step="1" value="0" placeholder="e.g. 100">
-      <p class="hint">Enter how many the client bought (for example 100). Leave 0 to only change the enable toggle.</p>
+      <label for="sms_topup">Top up / adjust</label>
+      <input id="sms_topup" name="sms_topup" type="number" min="-100000" max="100000" step="1" value="0" placeholder="e.g. 100 or -10">
+      <p class="hint">Positive adds credits; negative adjusts down (floor 0). Leave 0 to only change the enable toggle. Bulk manage: <a href="<?= h(url('admin_company_sms.php')) ?>">Company SMS</a>.</p>
     </div>
   </div>
   <div class="actions" style="padding:0 22px 22px">

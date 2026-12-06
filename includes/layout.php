@@ -261,6 +261,9 @@ function layout_start(string $title, array $user, array $opts = []): void
     if (function_exists('handle_desk_welcome_dismiss')) {
         handle_desk_welcome_dismiss();
     }
+    if (function_exists('handle_sms_announce_dismiss')) {
+        handle_sms_announce_dismiss();
+    }
     $brand = branding();
     $flash = flash();
     $kind = $opts['kind'] ?? ($_GET['kind'] ?? '');
@@ -288,6 +291,7 @@ function layout_start(string $title, array $user, array $opts = []): void
     if (company_planner_enabled() && is_desk_admin()) {
         $ops[] = ['planner.php', 'Planner', 'calendar'];
     }
+    $ops[] = ['company_sms.php', 'SMS', 'phone'];
     $insights = [];
     if (company_pnl_enabled() && is_desk_admin()) {
         $insights[] = ['pnl.php', 'P&L', 'reports'];
@@ -415,6 +419,9 @@ function layout_start(string $title, array $user, array $opts = []): void
               }
               if ($here === 'branches.php') {
                   $active = $file === 'branches.php';
+              }
+              if (in_array($here, ['company_sms.php', 'company_sms_buy.php'], true)) {
+                  $active = $file === 'company_sms.php';
               }
               ?>
             <a class="<?= $active ? 'is-on' : '' ?>" href="<?= h(url($href)) ?>" title="<?= h($label) ?>"><?= icon($iconName, 18) ?><span><?= h($label) ?></span></a>
@@ -584,6 +591,7 @@ function layout_admin_start(string $title, array $user): void
         ]],
         ['label' => 'Money', 'items' => [
             ['admin_finances.php?range=today', 'Finances', 'bank'],
+            ['admin_company_sms.php', 'Company SMS', 'phone'],
         ]],
         ['label' => 'Site', 'items' => [
             ['admin_landing.php', 'Landing', 'image'],
@@ -971,6 +979,9 @@ if ($sheetJs): ?>
 } ?>
 <?php if (!$admin && function_exists('render_desk_welcome_pop')) {
     render_desk_welcome_pop(current_user() ?: []);
+} ?>
+<?php if (!$admin && function_exists('render_sms_announce_pop')) {
+    render_sms_announce_pop(current_user() ?: []);
 } ?>
 <?= $extra ?>
 </body>

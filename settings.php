@@ -448,12 +448,20 @@ layout_start('Settings', $user);
         <p class="finance-status-detail"><?= h((string) ($deskStatus['detail'] ?? '')) ?></p>
       </div>
 
-      <?php if ($financeCo && function_exists('company_sms_enabled') && company_sms_enabled($financeCo)): ?>
+      <?php if ($financeCo && function_exists('company_sms_credits')): ?>
         <div class="account-chip" style="margin:12px 0" id="sms">
           <?= icon('phone', 22) ?>
           <div>
             <strong>SMS credits</strong>
-            <span><?= (int) company_sms_credits($financeCo) ?> remaining · manual send only from a client or open invoice (uses the phone on the client record)</span>
+            <span>
+              <?= (int) company_sms_credits($financeCo) ?> remaining
+              · <?= function_exists('company_sms_enabled') && company_sms_enabled($financeCo) ? 'enabled' : 'not enabled yet' ?>
+              · <a href="<?= h(url('company_sms.php')) ?>">SMS</a>
+              <?php if (is_desk_admin()): ?>
+                · <a href="<?= h(url('company_sms_buy.php')) ?>">Load SMS</a>
+              <?php endif; ?>
+              · UGX <?= (int) (function_exists('company_sms_unit_price') ? company_sms_unit_price() : 45) ?> each
+            </span>
           </div>
         </div>
       <?php endif; ?>

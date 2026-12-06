@@ -1,0 +1,133 @@
+<?php
+declare(strict_types=1);
+require __DIR__ . '/includes/bootstrap.php';
+$user = require_member();
+
+$company = current_company();
+$cid = current_company_id();
+if (!$company || $cid < 1) {
+    flash('Open a company desk first.', 'err');
+    redirect('dashboard.php');
+}
+if (!is_desk_admin()) {
+    flash('Only the desk admin can load SMS credits.', 'err');
+    redirect('company_sms.php');
+}
+
+$unit = company_sms_unit_price();
+$mmPhone = company_sms_mm_phone();
+$merchant = function_exists('pesapal_merchant_display_name')
+    ? pesapal_merchant_display_name()
+    : 'FRONT STAR DIGITAL INNOVATIONS';
+$credits = company_sms_credits($company);
+$qty = max(1, (int) ($_GET['qty'] ?? post('qty') ?: 100));
+if ($qty > 100000) {
+    $qty = 100000;
+}
+$amount = $qty * $unit;
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    csrf_check();
+    $action = post('action');
+    $qty = max(1, (int) post('qty'));
+    if ($qty > 100000) {
+        $qty = 100000;
+    }
+    $amount = $qty * $unit;
+
+    if ($action === 'pay_pesapal') {
+        $created = company_sms_create_order($company, $user, $qty, 'pesapal');
+        if (empty($created['ok']) || empty($created['order'])) {
+            flash((string) ($created['error'] ?? 'Could not start Pesapal payment.'), 'err');
+            redirect('company_sms_buy.php?qty=' . $qty);
+        }
+        $pay = company_sms_start_pesapal($created['order'], $company, $user);
+        if (empty($pay['ok']) || trim((string) ($pay['redirect'] ?? '')) === '') {
+            flash((string) ($pay['error'] ?? 'Pesapal did not open. Try mobile money or call support.'), 'err');
+            redirect('company_sms_buy.php?qty=' . $qty);
+        }
+        redirect((string) $pay['redirect']);
+    }
+
+    if ($action === 'pay_phone') {
+        $created = company_sms_create_order($company, $user, $qty, 'phone');
+        if (empty($created['ok']) || empty($created['order'])) {
+            flash((string) ($created['error'] ?? 'Could not create the mobile-money order.'), 'err');
+            redirect('company_sms_buy.php?qty=' . $qty);
+        }
+        company_sms_notify_phone_pending($created['order'], $company);
+        flash(
+            'Pending mobile-money order for ' . $qty . ' SMS ('
+            . money((float) $amount, 'UGX') . '). Pay '
+            . $mmPhone . '. Vellisys was notified and will credit your desk after confirming payment.'
+        );
+        redirect('company_sms.php');
+    }
+
+    flash('Pick Pesapal or mobile money.', 'err');
+    redirect('company_sms_buy.php?qty=' . $qty);
+}
+
+layout_start('Load SMS', $user);
+?>
+<div class="page-head">
+  <div>
+    <h1><?= icon('wallet') ?>Load SMS</h1>
+    <p class="lede">
+      Buy SMS credits for this desk at <strong>UGX <?= (int) $unit ?></strong> each.
+      Payment to <strong><?= h($merchant) ?></strong> via Pesapal, or send mobile money to <?= h($mmPhone) ?>.
+    </p>
+  </div>
+  <div class="actions page-actions">
+    <span class="pill"><?= (int) $credits ?> SMS left</span>
+    <a class="btn ghost" href="<?= h(url('company_sms.php')) ?>">Back to SMS</a>
+  </div>
+</div>
+
+<form class="card form-wide" method="post" id="sms-buy">
+  <?= csrf_field() ?>
+  <div class="card-head"><h2><?= icon('phone', 16) ?>Quantity</h2></div>
+  <div style="padding:0 22px 8px">
+    <label for="qty">How many SMS?</label>
+    <input id="qty" name="qty" type="number" min="1" max="100000" step="1" value="<?= (int) $qty ?>" required
+           oninput="var u=<?= (int) $unit ?>;var q=parseInt(this.value||'0',10)||0;var el=document.getElementById('sms-amount');if(el)el.textContent='UGX '+((q*u).toLocaleString('en-UG'));">
+    <p class="hint" style="margin-top:10px">
+      Amount: <strong id="sms-amount">UGX <?= number_format($amount, 0, '.', ',') ?></strong>
+      · <?= (int) $unit ?> UGX × quantity
+    </p>
+  </div>
+  <div class="form-grid" style="padding:8px 22px 22px">
+    <div class="card" style="margin:0;padding:16px;box-shadow:none">
+      <h3 style="margin:0 0 8px;font-size:15px"><?= icon('wallet', 16) ?>Pesapal</h3>
+      <p class="hint" style="margin:0 0 12px">
+        Pay online. Credits are added automatically when Pesapal confirms payment to <?= h($merchant) ?>.
+      </p>
+      <button class="btn" type="submit" name="action" value="pay_pesapal"><?= icon('wallet') ?>Pay with Pesapal</button>
+    </div>
+    <div class="card" style="margin:0;padding:16px;box-shadow:none">
+      <h3 style="margin:0 0 8px;font-size:15px"><?= icon('phone', 16) ?>Mobile money</h3>
+      <p class="hint" style="margin:0 0 12px">
+        Send <strong id="sms-mm-amt">UGX <?= number_format($amount, 0, '.', ',') ?></strong> to
+        <a href="tel:+256<?= h(ltrim(preg_replace('/\D+/', '', $mmPhone) ?? '', '0')) ?>"><strong><?= h($mmPhone) ?></strong></a>.
+        We create a pending order and notify Super Admin — they confirm and top up. No automatic deposit detection.
+      </p>
+      <button class="btn ghost" type="submit" name="action" value="pay_phone"><?= icon('send') ?>I will pay <?= h($mmPhone) ?></button>
+    </div>
+  </div>
+</form>
+<script>
+(function () {
+  var qty = document.getElementById('qty');
+  if (!qty) return;
+  qty.addEventListener('input', function () {
+    var u = <?= (int) $unit ?>;
+    var q = parseInt(qty.value || '0', 10) || 0;
+    var label = 'UGX ' + (q * u).toLocaleString('en-UG');
+    var a = document.getElementById('sms-amount');
+    var m = document.getElementById('sms-mm-amt');
+    if (a) a.textContent = label;
+    if (m) m.textContent = label;
+  });
+})();
+</script>
+<?php layout_end(); ?>

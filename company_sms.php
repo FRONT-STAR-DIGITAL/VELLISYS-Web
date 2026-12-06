@@ -5,13 +5,189 @@ $user = require_member();
 
 $company = current_company();
 $cid = current_company_id();
-if (!$company || !company_sms_enabled($company)) {
-    flash('SMS is not enabled for this desk. Ask Vellisys to turn it on and top up credits.', 'err');
-    redirect('clients.php');
+if (!$company || $cid < 1) {
+    flash('Open a company desk first.', 'err');
+    redirect('dashboard.php');
 }
 
 $docId = (int) ($_GET['document'] ?? post('document_id'));
 $partyId = (int) ($_GET['party'] ?? post('party_id'));
+$hubMode = $docId < 1 && $partyId < 1;
+
+/* ── Hub: balance, buy, custom compose, send log ── */
+if ($hubMode) {
+    $enabled = company_sms_enabled($company);
+    $credits = company_sms_credits($company);
+    $unit = company_sms_unit_price();
+    $brand = company_sms_brand_name($company);
+    $log = company_sms_log_rows($cid, 40);
+    $composePhone = trim((string) post('to_phone'));
+    $composeBody = trim((string) post('message'));
+    $previewPrefix = $brand . ': ';
+
+    if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+        csrf_check();
+        $action = post('action');
+        if ($action === 'compose') {
+            if (!$enabled) {
+                flash('Load SMS credits first to enable sending.', 'err');
+                redirect('company_sms_buy.php');
+            }
+            $sent = company_sms_send_custom(
+                $company,
+                trim(post('to_phone')),
+                trim(post('message')),
+                (int) ($user['id'] ?? 0)
+            );
+            if (!empty($sent['ok'])) {
+                $left = (int) ($sent['credits'] ?? 0);
+                $disp = function_exists('phone_format_international')
+                    ? phone_format_international((string) ($sent['phone'] ?? ''))
+                    : (string) ($sent['phone'] ?? '');
+                flash('SMS sent to ' . ($disp !== '' ? $disp : 'the number') . '. ' . $left . ' credit' . ($left === 1 ? '' : 's') . ' left.');
+                redirect('company_sms.php');
+            }
+            flash((string) ($sent['error'] ?? 'SMS failed.'), 'err');
+            $composePhone = trim(post('to_phone'));
+            $composeBody = trim(post('message'));
+        }
+    }
+
+    layout_start('SMS', $user);
+    ?>
+<div class="page-head">
+  <div>
+    <h1><?= icon('phone') ?>SMS</h1>
+    <p class="lede">
+      Remind customers from debtors, invoices, and payments, or write a short custom message.
+      <strong>UGX <?= (int) $unit ?></strong> per SMS · sender id uses EgoSMS (MsgNotice when configured).
+    </p>
+  </div>
+  <div class="actions page-actions">
+    <span class="pill"><?= (int) $credits ?> SMS left</span>
+    <?php if (is_desk_admin()): ?>
+      <a class="btn" href="<?= h(url('company_sms_buy.php')) ?>"><?= icon('wallet') ?>Load SMS</a>
+    <?php endif; ?>
+  </div>
+</div>
+
+<?php if (!$enabled): ?>
+  <div class="card form-wide" style="margin-bottom:16px">
+    <p class="flash flash-err" style="margin:0">
+      <?= icon('alert', 16) ?>
+      SMS is not enabled on this desk yet. Load credits to turn it on — then send from clients, debtors, or compose below.
+    </p>
+    <?php if (is_desk_admin()): ?>
+      <div class="actions" style="margin-top:14px">
+        <a class="btn" href="<?= h(url('company_sms_buy.php')) ?>"><?= icon('wallet') ?>Load SMS now</a>
+      </div>
+    <?php endif; ?>
+  </div>
+<?php endif; ?>
+
+<div class="card form-wide" style="margin-bottom:16px">
+  <div class="card-head"><h2><?= icon('send', 16) ?>Custom compose</h2></div>
+  <form method="post" style="padding:0 22px 22px">
+    <?= csrf_field() ?>
+    <input type="hidden" name="action" value="compose">
+    <p class="hint" style="margin:0 0 12px">
+      Blank message to any number (≤<?= (int) SMS_MAX_LEN ?> characters).
+      Receivers see your business name <strong><?= h($brand) ?></strong> at the start.
+    </p>
+    <label for="to_phone">To number</label>
+    <input id="to_phone" name="to_phone" type="tel" inputmode="tel" autocomplete="tel"
+           value="<?= h($composePhone) ?>" placeholder="07…" <?= $enabled && $credits > 0 ? 'required' : 'disabled' ?>>
+    <label for="message" style="margin-top:12px">Message</label>
+    <textarea id="message" name="message" rows="4" maxlength="<?= (int) SMS_MAX_LEN ?>"
+              placeholder="Write the SMS…" <?= $enabled && $credits > 0 ? 'required' : 'disabled' ?>><?= h($composeBody) ?></textarea>
+    <p class="hint" id="sms-compose-hint">
+      Starts as “<?= h($previewPrefix) ?>…” ·
+      <span id="sms-compose-count">0</span> / <?= (int) SMS_MAX_LEN ?> · 1 credit if sent
+    </p>
+    <?php if ($enabled && $credits < 1): ?>
+      <p class="flash flash-err" style="margin:12px 0 0"><?= icon('alert', 16) ?>No credits left. Load SMS to keep sending.</p>
+    <?php endif; ?>
+    <div class="actions" style="margin-top:16px">
+      <button class="btn" type="submit" <?= (!$enabled || $credits < 1) ? 'disabled' : '' ?>><?= icon('send') ?>Send SMS</button>
+      <?php if (is_desk_admin()): ?>
+        <a class="btn ghost" href="<?= h(url('company_sms_buy.php')) ?>"><?= icon('wallet', 16) ?>Load SMS</a>
+      <?php endif; ?>
+    </div>
+  </form>
+</div>
+
+<div class="card form-wide">
+  <div class="card-head"><h2><?= icon('clock', 16) ?>Sent log</h2></div>
+  <?php if (!$log): ?>
+    <p class="hint" style="padding:0 22px 22px;margin:0">No desk SMS sent yet. Remind from a client or open invoice, or compose above.</p>
+  <?php else: ?>
+    <div class="table-wrap" style="padding:0 0 8px">
+      <table class="data">
+        <thead>
+          <tr>
+            <th>When</th>
+            <th>Kind</th>
+            <th>To</th>
+            <th>Status</th>
+            <th>Message</th>
+          </tr>
+        </thead>
+        <tbody>
+          <?php foreach ($log as $row):
+              $when = trim((string) ($row['created_at'] ?? ''));
+              $phoneDisp = (string) ($row['phone'] ?? '');
+              if ($phoneDisp !== '' && function_exists('phone_format_international')) {
+                  $phoneDisp = phone_format_international($phoneDisp);
+              }
+              $kind = (string) ($row['kind'] ?? '');
+              $kindLabel = $kind === 'custom' ? 'Custom' : (company_sms_template_labels()[$kind] ?? $kind);
+              ?>
+            <tr>
+              <td><?= h($when !== '' ? $when : '—') ?></td>
+              <td><?= h($kindLabel) ?></td>
+              <td><?= h($phoneDisp !== '' ? $phoneDisp : '—') ?></td>
+              <td><?= h((string) ($row['status'] ?? '')) ?></td>
+              <td><?= h((string) ($row['body'] ?? '')) ?></td>
+            </tr>
+          <?php endforeach; ?>
+        </tbody>
+      </table>
+    </div>
+  <?php endif; ?>
+</div>
+<script>
+(function () {
+  var msg = document.getElementById('message');
+  var count = document.getElementById('sms-compose-count');
+  var prefix = <?= json_encode($previewPrefix, JSON_UNESCAPED_UNICODE) ?>;
+  var max = <?= (int) SMS_MAX_LEN ?>;
+  function tick() {
+    if (!msg || !count) return;
+    var raw = (msg.value || '').trim();
+    var body = raw;
+    if (raw && prefix && raw.toLowerCase().indexOf(String(prefix).replace(/:\s*$/, '').toLowerCase()) !== 0) {
+      body = prefix + raw;
+    }
+    count.textContent = String(body.length);
+    count.style.color = body.length > max ? '#b42318' : '';
+  }
+  if (msg) {
+    msg.addEventListener('input', tick);
+    tick();
+  }
+})();
+</script>
+    <?php
+    layout_end();
+    exit;
+}
+
+/* ── Manual remind (party / document) — unchanged behaviour ── */
+if (!$company || !company_sms_enabled($company)) {
+    flash('SMS is not enabled for this desk. Load SMS credits first.', 'err');
+    redirect(is_desk_admin() ? 'company_sms_buy.php' : 'company_sms.php');
+}
+
 $kind = strtolower(trim((string) ($_GET['kind'] ?? post('kind') ?: 'balance')));
 $labels = company_sms_template_labels();
 if (!isset($labels[$kind])) {
@@ -47,7 +223,6 @@ if ($doc) {
     }
 }
 if ($amountLabel === '') {
-    // Fall back to client outstanding from open invoices + latest receipt due.
     try {
         $inv = db_all(
             "SELECT d.* FROM documents d
@@ -92,7 +267,6 @@ $phoneDisplay = $phone !== '' && function_exists('phone_format_international')
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     csrf_check();
-    // Refresh company row so credits are current.
     $fresh = db_one('SELECT * FROM companies WHERE id = ?', 'i', [$cid]) ?: $company;
     $sent = company_sms_send_manual(
         $fresh,
@@ -126,6 +300,7 @@ layout_start('Send SMS', $user);
   </div>
   <div class="actions page-actions">
     <span class="pill"><?= (int) $credits ?> SMS left</span>
+    <a class="btn ghost" href="<?= h(url('company_sms.php')) ?>">SMS hub</a>
     <?php if ($docId > 0): ?>
       <a class="btn ghost" href="<?= h(url('document_view.php?id=' . $docId)) ?>">Back</a>
     <?php else: ?>
@@ -171,10 +346,12 @@ layout_start('Send SMS', $user);
     </select>
     <label for="preview" style="margin-top:12px">Message preview</label>
     <textarea id="preview" rows="4" readonly><?= h($preview) ?></textarea>
-    <p class="hint"><?= function_exists('mb_strlen') ? mb_strlen($preview) : strlen($preview) ?> / <?= (int) SMS_MAX_LEN ?> characters · 1 credit if sent</p>
+    <p class="hint"><?= function_exists('mb_strlen') ? mb_strlen($preview) : strlen($preview) ?> / <?= (int) SMS_MAX_LEN ?> characters · 1 credit if sent · includes business name</p>
     <?php if ($credits < 1): ?>
       <p class="flash flash-err" style="margin:12px 0 0">
-        <?= icon('alert', 16) ?>No SMS credits left. Ask Vellisys to top up before sending (EgoSMS pool balance does not unlock desk sends).
+        <?= icon('alert', 16) ?>No SMS credits left.
+        <a href="<?= h(url('company_sms_buy.php')) ?>">Load SMS</a>
+        before sending (EgoSMS pool balance does not unlock desk sends).
       </p>
     <?php endif; ?>
     <div class="actions" style="margin-top:16px">

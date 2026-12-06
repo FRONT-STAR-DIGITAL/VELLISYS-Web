@@ -56,7 +56,7 @@ function db_has_column(mysqli $db, string $table, string $column, bool $refresh 
 /** Bump when folio_ensure_* / migrate paths change so one request re-runs schema ensures after deploy. */
 function folio_schema_stamp(): string
 {
-    return '89';
+    return '90';
 }
 
 /** Per-company SMS credits on the shared EgoSMS pool (manual desk send only). */
@@ -90,6 +90,31 @@ function folio_ensure_company_sms_credits(mysqli $db): void
       KEY company_sms_log_created (created_at),
       KEY company_sms_log_company (company_id),
       KEY company_sms_log_party (party_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    @$db->query("CREATE TABLE IF NOT EXISTS company_sms_orders (
+      id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+      public_id VARCHAR(32) NOT NULL,
+      merchant_ref VARCHAR(64) NOT NULL,
+      company_id INT UNSIGNED NOT NULL DEFAULT 0,
+      user_id INT UNSIGNED NOT NULL DEFAULT 0,
+      qty INT UNSIGNED NOT NULL DEFAULT 0,
+      unit_price INT UNSIGNED NOT NULL DEFAULT 45,
+      amount_ugx DECIMAL(12,2) NOT NULL DEFAULT 0,
+      method VARCHAR(20) NOT NULL DEFAULT 'pesapal',
+      status VARCHAR(20) NOT NULL DEFAULT 'pending',
+      pesapal_tracking VARCHAR(100) NOT NULL DEFAULT '',
+      pesapal_redirect VARCHAR(500) NOT NULL DEFAULT '',
+      last_error VARCHAR(255) NOT NULL DEFAULT '',
+      confirmed_by INT UNSIGNED NOT NULL DEFAULT 0,
+      paid_at DATETIME NULL,
+      note VARCHAR(255) NOT NULL DEFAULT '',
+      created_at DATETIME NOT NULL,
+      updated_at DATETIME NOT NULL,
+      UNIQUE KEY company_sms_orders_public (public_id),
+      UNIQUE KEY company_sms_orders_ref (merchant_ref),
+      KEY company_sms_orders_company (company_id),
+      KEY company_sms_orders_status (status),
+      KEY company_sms_orders_tracking (pesapal_tracking)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
 }
 
@@ -1949,6 +1974,7 @@ function folio_migrate(mysqli $db): void
     folio_ensure_renewal_orders($db);
     folio_ensure_platform_alert_company($db);
     folio_ensure_company_sms_credits($db);
+    // company_sms_orders lives inside folio_ensure_company_sms_credits (stamp 90).
 
     $tables = $db->query("SHOW TABLES LIKE 'users'");
     if (!$tables || $tables->num_rows === 0) {

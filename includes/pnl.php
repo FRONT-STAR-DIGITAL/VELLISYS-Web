@@ -1345,6 +1345,14 @@ function enrich_planner_notifications(array $items): array
                 ['label' => 'Restock', 'href' => url('purchases.php'), 'class' => 'btn sm'],
                 ['label' => 'Stock', 'href' => url('stock.php?tab=items'), 'class' => 'btn ghost sm'],
             ];
+        } elseif ($type === 'sms_announce') {
+            if (empty($n['key'])) {
+                $n['key'] = function_exists('company_sms_announce_key') ? company_sms_announce_key() : 'sms-announce';
+            }
+            $n['actions'] = [
+                ['label' => 'Load SMS now', 'href' => url('company_sms_buy.php'), 'class' => 'btn sm'],
+                ['label' => 'Later', 'action' => 'dismiss', 'class' => 'btn ghost sm'],
+            ];
         } else {
             $n['key'] = notification_dismiss_key($n);
             $n['actions'] = [
@@ -1460,6 +1468,9 @@ function desk_notifications(int $limit = 40, ?array $forUser = null): array
                     if ($co) {
                         $items = array_merge($items, desk_fee_expiry_notifications($co, 4));
                     }
+                }
+                if (function_exists('company_sms_announce_notifications')) {
+                    $items = array_merge($items, company_sms_announce_notifications());
                 }
             }
             usort($items, static fn ($a, $b) => strcmp((string) ($a['sort'] ?? ''), (string) ($b['sort'] ?? '')));

@@ -608,6 +608,95 @@ function sms_cron_authorized(?string $key): bool
 
 /* ── Company SMS credits (manual desk send; separate from platform admin SMS) ── */
 
+/** Commercial unit price for desk SMS packs (UGX). */
+const COMPANY_SMS_UNIT_PRICE = 45;
+
+/** Mobile-money top-up number shown on the buy page (FS Digital). */
+const COMPANY_SMS_MM_PHONE = '0779971024';
+
+function company_sms_unit_price(): int
+{
+    return COMPANY_SMS_UNIT_PRICE;
+}
+
+function company_sms_mm_phone(): string
+{
+    return COMPANY_SMS_MM_PHONE;
+}
+
+function company_sms_announce_key(): string
+{
+    return 'sms-announce';
+}
+
+/** Desk admins see the SMS feature popup / bell until they dismiss or buy. */
+function company_sms_announce_pending(?array $user = null): bool
+{
+    $user = $user ?? (function_exists('current_user') ? current_user() : null);
+    if (!$user || ($user['role'] ?? '') === 'platform' || ($user['role'] ?? '') === 'sales_agent') {
+        return false;
+    }
+    if (function_exists('is_acting_admin') && is_acting_admin()) {
+        return false;
+    }
+    if (function_exists('sales_demo_active') && sales_demo_active()) {
+        return false;
+    }
+    if (!function_exists('is_desk_admin') || !is_desk_admin($user)) {
+        return false;
+    }
+    $company = function_exists('current_company') ? current_company() : null;
+    if ($company && function_exists('company_access_expired') && company_access_expired($company)) {
+        return false;
+    }
+    if (function_exists('notification_is_dismissed') && notification_is_dismissed(company_sms_announce_key())) {
+        return false;
+    }
+    return true;
+}
+
+function company_sms_announce_dismiss(?int $userId = null): void
+{
+    $key = company_sms_announce_key();
+    if ($userId !== null && $userId > 0) {
+        try {
+            db_exec(
+                'INSERT IGNORE INTO notification_dismissals (user_id, dismiss_key, created_at) VALUES (?,?,NOW())',
+                'is',
+                [$userId, $key]
+            );
+        } catch (Throwable $e) {
+        }
+        if (isset($_SESSION['notif_dismissed']) && is_array($_SESSION['notif_dismissed'])) {
+            $_SESSION['notif_dismissed'][$key] = time();
+        }
+        return;
+    }
+    if (function_exists('notification_dismiss')) {
+        notification_dismiss($key);
+    }
+}
+
+/**
+ * @return list<array{type:string,tone:string,title:string,meta:string,href:string,key:string,sort:string}>
+ */
+function company_sms_announce_notifications(): array
+{
+    if (!company_sms_announce_pending()) {
+        return [];
+    }
+    $price = company_sms_unit_price();
+    return [[
+        'type' => 'sms_announce',
+        'tone' => 'info',
+        'title' => 'New! Remind customers with SMS',
+        'meta' => 'Debtors, invoices, payments · UGX ' . $price . ' per SMS',
+        'href' => url('company_sms_buy.php'),
+        'key' => company_sms_announce_key(),
+        'sort' => '0-sms-announce',
+    ]];
+}
+
 function company_sms_enabled(?array $company = null): bool
 {
     $company = $company ?? (function_exists('current_company') ? current_company() : null);
@@ -789,11 +878,11 @@ function company_sms_refund_credit(int $companyId): void
 }
 
 /**
- * Super-admin: enable/disable + optional top-up (credits added, never reduced here).
+ * Super-admin: enable/disable + optional credit delta (positive top-up or negative adjust).
  *
  * @return array{ok:bool,error?:string,credits?:int,enabled?:bool}
  */
-function company_sms_admin_save(int $companyId, bool $enabled, int $topUp): array
+function company_sms_admin_save(int $companyId, bool $enabled, int $delta): array
 {
     if ($companyId < 1) {
         return ['ok' => false, 'error' => 'Company not found.'];
@@ -803,18 +892,16 @@ function company_sms_admin_save(int $companyId, bool $enabled, int $topUp): arra
         || !db_has_column(db(), 'companies', 'sms_credits')) {
         return ['ok' => false, 'error' => 'SMS credit columns are not ready yet. Reload and try again.'];
     }
-    if ($topUp < 0) {
-        return ['ok' => false, 'error' => 'Top-up cannot be negative.'];
-    }
-    if ($topUp > 100000) {
-        return ['ok' => false, 'error' => 'Top-up is too large (max 100,000).'];
+    if ($delta > 100000 || $delta < -100000) {
+        return ['ok' => false, 'error' => 'Credit change is too large (max ±100,000).'];
     }
     try {
-        if ($topUp > 0) {
+        if ($delta !== 0) {
+            // Never let credits go below zero when adjusting down.
             db_exec(
-                'UPDATE companies SET sms_enabled = ?, sms_credits = sms_credits + ? WHERE id = ?',
+                'UPDATE companies SET sms_enabled = ?, sms_credits = GREATEST(0, CAST(sms_credits AS SIGNED) + ?) WHERE id = ?',
                 'iii',
-                [$enabled ? 1 : 0, $topUp, $companyId]
+                [$enabled ? 1 : 0, $delta, $companyId]
             );
         } else {
             db_exec(
@@ -831,6 +918,37 @@ function company_sms_admin_save(int $companyId, bool $enabled, int $topUp): arra
         ];
     } catch (Throwable $e) {
         return ['ok' => false, 'error' => 'Could not save SMS credits.'];
+    }
+}
+
+/**
+ * Enable SMS and add credits after a paid / confirmed order (idempotent for a given order).
+ *
+ * @return array{ok:bool,error?:string,credits?:int}
+ */
+function company_sms_credit_pack(int $companyId, int $qty, string $note = ''): array
+{
+    if ($companyId < 1 || $qty < 1) {
+        return ['ok' => false, 'error' => 'Invalid SMS credit pack.'];
+    }
+    if (!function_exists('db_has_column')
+        || !db_has_column(db(), 'companies', 'sms_enabled')
+        || !db_has_column(db(), 'companies', 'sms_credits')) {
+        return ['ok' => false, 'error' => 'SMS credit columns are not ready yet.'];
+    }
+    try {
+        db_exec(
+            'UPDATE companies SET sms_enabled = 1, sms_credits = sms_credits + ? WHERE id = ?',
+            'ii',
+            [$qty, $companyId]
+        );
+        $row = db_one('SELECT sms_credits FROM companies WHERE id = ?', 'i', [$companyId]);
+        if ($note !== '' && function_exists('desk_notifications_cache_bust_company')) {
+            desk_notifications_cache_bust_company($companyId);
+        }
+        return ['ok' => true, 'credits' => (int) ($row['sms_credits'] ?? 0)];
+    } catch (Throwable $e) {
+        return ['ok' => false, 'error' => 'Could not credit SMS pack.'];
     }
 }
 
@@ -985,4 +1103,580 @@ function render_company_sms_button(?array $doc = null, ?array $party = null, boo
     ?>
       <a class="<?= h($cls) ?>" href="<?= h($href) ?>" title="<?= h($title) ?>" aria-label="<?= h($title) ?>"><?= icon('phone', 15) ?><?php if ($labeled): ?> SMS<?php endif; ?></a>
     <?php
+}
+
+function company_sms_brand_name(?array $company = null): string
+{
+    $company = $company ?? (function_exists('current_company') ? current_company() : null);
+    $companyId = (int) ($company['id'] ?? 0);
+    $brand = '';
+    if ($companyId > 0 && function_exists('branding_for')) {
+        $b = branding_for($companyId) ?: [];
+        $brand = trim((string) ($b['name'] ?? ''));
+    }
+    if ($brand === '' && $company) {
+        $brand = trim((string) ($company['name'] ?? ''));
+    }
+    return $brand !== '' ? $brand : 'Desk';
+}
+
+/**
+ * Manual custom SMS (blank number + message). Prefixes business name so receivers know who sent.
+ *
+ * @return array{ok:bool,error?:string,credits?:int,phone?:string,body?:string}
+ */
+function company_sms_send_custom(
+    array $company,
+    string $phone,
+    string $message,
+    int $userId = 0
+): array {
+    $companyId = (int) ($company['id'] ?? 0);
+    if ($companyId < 1) {
+        return ['ok' => false, 'error' => 'Company is missing.'];
+    }
+    if (!company_sms_enabled($company)) {
+        return ['ok' => false, 'error' => 'SMS is not enabled for this desk. Load SMS credits first.'];
+    }
+    $credits = company_sms_credits($company);
+    if ($credits < 1) {
+        return [
+            'ok' => false,
+            'error' => 'No SMS credits left. Load more on the SMS buy page.',
+            'credits' => 0,
+        ];
+    }
+    $phone = trim($phone);
+    if ($phone === '' || sms_normalize_number($phone) === '' || strlen(sms_normalize_number($phone)) < 9) {
+        return ['ok' => false, 'error' => 'Enter a valid phone number.'];
+    }
+    $message = trim(preg_replace('/\s+/', ' ', $message) ?? $message);
+    if ($message === '') {
+        return ['ok' => false, 'error' => 'Write a message.'];
+    }
+    $brand = company_sms_brand_name($company);
+    $prefix = $brand . ': ';
+    // Keep the business name visible unless the message already starts with it.
+    $startsWithBrand = function_exists('mb_stripos')
+        ? (mb_stripos($message, $brand) === 0)
+        : (stripos($message, $brand) === 0);
+    if (!$startsWithBrand) {
+        $message = $prefix . $message;
+    }
+    $len = function_exists('mb_strlen') ? mb_strlen($message) : strlen($message);
+    if ($len > SMS_MAX_LEN) {
+        return [
+            'ok' => false,
+            'error' => 'Message must be ' . SMS_MAX_LEN . ' characters or fewer (including the business name).',
+        ];
+    }
+
+    if (!company_sms_spend_credit($companyId)) {
+        return [
+            'ok' => false,
+            'error' => 'No SMS credits left. Load more on the SMS buy page.',
+            'credits' => 0,
+        ];
+    }
+
+    $sent = sms_egosms_send($phone, $message);
+    $ok = !empty($sent['ok']);
+    if (!$ok) {
+        company_sms_refund_credit($companyId);
+    }
+    company_sms_log(
+        $companyId,
+        0,
+        0,
+        $userId,
+        'custom',
+        $phone,
+        $message,
+        $ok,
+        (string) ($sent['error'] ?? '')
+    );
+    $left = 0;
+    try {
+        $row = db_one('SELECT sms_credits FROM companies WHERE id = ?', 'i', [$companyId]);
+        $left = max(0, (int) ($row['sms_credits'] ?? 0));
+    } catch (Throwable $e) {
+        $left = max(0, $credits - ($ok ? 1 : 0));
+    }
+    if (!$ok) {
+        return [
+            'ok' => false,
+            'error' => (string) ($sent['error'] ?? 'SMS failed'),
+            'credits' => $left,
+            'phone' => $phone,
+            'body' => $message,
+        ];
+    }
+    return [
+        'ok' => true,
+        'credits' => $left,
+        'phone' => $phone,
+        'body' => $message,
+    ];
+}
+
+function company_sms_order_merchant_ref(): string
+{
+    return 'VSMS-' . strtoupper(bin2hex(random_bytes(5)));
+}
+
+function company_sms_order_public_id(): string
+{
+    return bin2hex(random_bytes(8));
+}
+
+function company_sms_order_by_id(int $id): ?array
+{
+    if ($id < 1) {
+        return null;
+    }
+    try {
+        return db_one('SELECT * FROM company_sms_orders WHERE id = ?', 'i', [$id]) ?: null;
+    } catch (Throwable $e) {
+        return null;
+    }
+}
+
+function company_sms_order_by_merchant(string $ref): ?array
+{
+    $ref = trim($ref);
+    if ($ref === '') {
+        return null;
+    }
+    try {
+        return db_one('SELECT * FROM company_sms_orders WHERE merchant_ref = ?', 's', [$ref]) ?: null;
+    } catch (Throwable $e) {
+        return null;
+    }
+}
+
+function company_sms_order_by_tracking(string $tracking): ?array
+{
+    $tracking = trim($tracking);
+    if ($tracking === '') {
+        return null;
+    }
+    try {
+        return db_one('SELECT * FROM company_sms_orders WHERE pesapal_tracking = ?', 's', [$tracking]) ?: null;
+    } catch (Throwable $e) {
+        return null;
+    }
+}
+
+function company_sms_order_by_public(string $publicId): ?array
+{
+    $publicId = trim($publicId);
+    if ($publicId === '') {
+        return null;
+    }
+    try {
+        return db_one('SELECT * FROM company_sms_orders WHERE public_id = ?', 's', [$publicId]) ?: null;
+    } catch (Throwable $e) {
+        return null;
+    }
+}
+
+/**
+ * @return array{ok:bool,error?:string,order?:array}
+ */
+function company_sms_create_order(
+    array $company,
+    array $user,
+    int $qty,
+    string $method
+): array {
+    if (function_exists('folio_ensure_company_sms_credits')) {
+        folio_ensure_company_sms_credits(db());
+    }
+    $companyId = (int) ($company['id'] ?? 0);
+    $userId = (int) ($user['id'] ?? 0);
+    if ($companyId < 1) {
+        return ['ok' => false, 'error' => 'Company not found.'];
+    }
+    if ($qty < 1 || $qty > 100000) {
+        return ['ok' => false, 'error' => 'Enter a quantity between 1 and 100,000.'];
+    }
+    $method = strtolower(trim($method));
+    if (!in_array($method, ['pesapal', 'phone'], true)) {
+        return ['ok' => false, 'error' => 'Pick Pesapal or mobile money.'];
+    }
+    $unit = company_sms_unit_price();
+    $amount = (float) ($qty * $unit);
+    $now = function_exists('desk_now') ? desk_now()->format('Y-m-d H:i:s') : date('Y-m-d H:i:s');
+    $publicId = company_sms_order_public_id();
+    $ref = company_sms_order_merchant_ref();
+    try {
+        $newId = db_exec(
+            'INSERT INTO company_sms_orders
+             (public_id, merchant_ref, company_id, user_id, qty, unit_price, amount_ugx, method, status, created_at, updated_at)
+             VALUES (?,?,?,?,?,?,?,?,?,?,?)',
+            'ssiiiidssss',
+            [
+                $publicId,
+                $ref,
+                $companyId,
+                $userId,
+                $qty,
+                $unit,
+                $amount,
+                $method,
+                'pending',
+                $now,
+                $now,
+            ]
+        );
+    } catch (Throwable $e) {
+        return ['ok' => false, 'error' => 'Could not create the SMS order. Try again.'];
+    }
+    $order = company_sms_order_by_id((int) $newId);
+    if (!$order) {
+        return ['ok' => false, 'error' => 'Could not create the SMS order. Try again.'];
+    }
+    return ['ok' => true, 'order' => $order];
+}
+
+/**
+ * Start Pesapal checkout for an SMS credit pack (FS Digital Innovations merchant).
+ *
+ * @return array{ok:bool,error?:string,redirect?:string,tracking?:string}
+ */
+function company_sms_start_pesapal(array $order, array $company, array $user): array
+{
+    if (!function_exists('pesapal_token') || !function_exists('pesapal_submit_order')) {
+        return ['ok' => false, 'error' => 'Pesapal is unavailable right now.'];
+    }
+    $auth = pesapal_token();
+    if (empty($auth['ok'])) {
+        return ['ok' => false, 'error' => (string) ($auth['error'] ?? 'Could not sign in to Pesapal.')];
+    }
+    $ipn = pesapal_ipn_id($auth['token']);
+    if (empty($ipn['ok'])) {
+        return ['ok' => false, 'error' => (string) ($ipn['error'] ?? 'Could not register Pesapal notifications.')];
+    }
+    $qty = (int) ($order['qty'] ?? 0);
+    $amount = (float) ($order['amount_ugx'] ?? 0);
+    $name = trim((string) ($user['name'] ?? '')) ?: 'Accounts';
+    $email = strtolower(trim((string) ($user['email'] ?? '')));
+    if ($email === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        return ['ok' => false, 'error' => 'Your login email is missing. Contact support.'];
+    }
+    $phone = '';
+    $cid = (int) ($company['id'] ?? 0);
+    try {
+        $brand = db_one('SELECT phone FROM branding WHERE company_id = ?', 'i', [$cid]);
+        $phone = trim((string) ($brand['phone'] ?? ''));
+    } catch (Throwable $e) {
+        $phone = '';
+    }
+    if ($phone === '' && function_exists('company_subscribe_admin_phone')) {
+        $phone = company_subscribe_admin_phone();
+    }
+    $payOrder = [
+        'merchant_ref' => (string) ($order['merchant_ref'] ?? ''),
+        'currency' => 'UGX',
+        'amount' => $amount,
+        'amount_ugx' => $amount,
+        'name' => $name,
+        'company' => trim((string) ($company['name'] ?? 'Company')),
+        'email' => $email,
+        'phone' => $phone,
+        'city' => '',
+        'country' => 'Uganda',
+        'plan_name' => $qty . ' SMS credits',
+    ];
+    // Reuse SubmitOrderRequest shape via a thin local payload (description override).
+    $names = preg_split('/\s+/', $name, 2) ?: [];
+    $first = $names[0] ?? 'Accounts';
+    $last = $names[1] ?? (string) $payOrder['company'];
+    $merchant = function_exists('pesapal_merchant_display_name')
+        ? pesapal_merchant_display_name()
+        : 'FRONT STAR DIGITAL INNOVATIONS';
+    $payload = [
+        'id' => (string) $payOrder['merchant_ref'],
+        'currency' => 'UGX',
+        'amount' => $amount,
+        'description' => mb_substr(
+            'Vellisys SMS credits ×' . $qty . ' via ' . $merchant . ' · ' . $payOrder['company'],
+            0,
+            100
+        ),
+        'callback_url' => absolute_url('pesapal_callback.php'),
+        'cancellation_url' => absolute_url('pesapal_callback.php?cancel=1'),
+        'notification_id' => $ipn['id'],
+        'redirect_mode' => 'TOP_WINDOW',
+        'billing_address' => [
+            'email_address' => $email,
+            'phone_number' => $phone,
+            'country_code' => function_exists('pesapal_country_code') ? pesapal_country_code('Uganda') : 'UG',
+            'first_name' => $first,
+            'middle_name' => '',
+            'last_name' => $last,
+            'line_1' => (string) $payOrder['company'],
+            'city' => '',
+        ],
+    ];
+    $res = pesapal_request('POST', '/Transactions/SubmitOrderRequest', $payload, $auth['token']);
+    $redirect = (string) ($res['body']['redirect_url'] ?? '');
+    $tracking = (string) ($res['body']['order_tracking_id'] ?? '');
+    if ($redirect === '' || $tracking === '') {
+        return ['ok' => false, 'error' => (string) ($res['body']['message'] ?? $res['error'] ?: 'Pesapal did not return a payment page.')];
+    }
+    $now = function_exists('desk_now') ? desk_now()->format('Y-m-d H:i:s') : date('Y-m-d H:i:s');
+    try {
+        db_exec(
+            'UPDATE company_sms_orders SET pesapal_tracking=?, pesapal_redirect=?, status=?, updated_at=? WHERE id=?',
+            'ssssi',
+            [$tracking, $redirect, 'pending', $now, (int) $order['id']]
+        );
+    } catch (Throwable $e) {
+        return ['ok' => false, 'error' => 'Could not save Pesapal tracking.'];
+    }
+    return ['ok' => true, 'redirect' => $redirect, 'tracking' => $tracking];
+}
+
+/**
+ * Notify Super Admin (in-app + SMS) about a pending mobile-money SMS top-up.
+ * Does not invent deposit detection — admin confirms manually.
+ */
+function company_sms_notify_phone_pending(array $order, array $company): void
+{
+    $cid = (int) ($company['id'] ?? ($order['company_id'] ?? 0));
+    $qty = (int) ($order['qty'] ?? 0);
+    $amount = (float) ($order['amount_ugx'] ?? 0);
+    $coName = trim((string) ($company['name'] ?? 'Company'));
+    $ref = (string) ($order['merchant_ref'] ?? '');
+    $mm = company_sms_mm_phone();
+    $amountLabel = function_exists('money')
+        ? money($amount, 'UGX')
+        : ('UGX ' . number_format($amount, 0, '.', ','));
+    $href = 'admin_company_sms.php?pending=1#order-' . (int) ($order['id'] ?? 0);
+    if (function_exists('platform_alert_add')) {
+        platform_alert_add(
+            'sms_phone_pay',
+            'SMS mobile money · ' . $coName,
+            $qty . ' SMS · ' . $amountLabel . ' · pay ' . $mm . ($ref !== '' ? (' · ' . $ref) : ''),
+            $href,
+            '',
+            'urgent',
+            $cid
+        );
+    }
+    // Platform EgoSMS to the MM number so Super Admin can confirm/top-up.
+    $msg = 'Vellisys: ' . $coName . ' pending SMS pay ' . $amountLabel
+        . ' for ' . $qty . ' credits to ' . $mm . '. Confirm in admin.';
+    if (function_exists('mb_strlen') && mb_strlen($msg) > SMS_MAX_LEN) {
+        $msg = mb_substr($msg, 0, SMS_MAX_LEN);
+    } elseif (strlen($msg) > SMS_MAX_LEN) {
+        $msg = substr($msg, 0, SMS_MAX_LEN);
+    }
+    if (function_exists('sms_egosms_ready') && sms_egosms_ready()) {
+        $sent = sms_egosms_send($mm, $msg);
+        sms_log($cid, 'sms_phone_pay', $mm, $msg, !empty($sent['ok']), (string) ($sent['error'] ?? ''));
+    }
+}
+
+/**
+ * Apply paid status and credit the company once (Pesapal or admin confirm).
+ *
+ * @return array{ok:bool,error?:string,order?:array,credits?:int}
+ */
+function company_sms_apply_paid_order(array $order, int $confirmedBy = 0, string $note = ''): array
+{
+    $id = (int) ($order['id'] ?? 0);
+    if ($id < 1) {
+        return ['ok' => false, 'error' => 'Order not found.'];
+    }
+    $fresh = company_sms_order_by_id($id) ?: $order;
+    if (($fresh['status'] ?? '') === 'paid') {
+        return ['ok' => true, 'order' => $fresh];
+    }
+    $cid = (int) ($fresh['company_id'] ?? 0);
+    $qty = (int) ($fresh['qty'] ?? 0);
+    if ($cid < 1 || $qty < 1) {
+        return ['ok' => false, 'error' => 'SMS order is incomplete.'];
+    }
+    $flag = 'sms_paid:' . $id;
+    try {
+        $done = db_one('SELECT v FROM schema_meta WHERE k = ?', 's', [$flag]);
+        if ($done) {
+            return ['ok' => true, 'order' => $fresh];
+        }
+    } catch (Throwable $e) {
+        // continue
+    }
+    $credited = company_sms_credit_pack($cid, $qty, $note !== '' ? $note : 'SMS pack');
+    if (empty($credited['ok'])) {
+        return ['ok' => false, 'error' => (string) ($credited['error'] ?? 'Could not credit SMS.')];
+    }
+    $now = function_exists('desk_now') ? desk_now()->format('Y-m-d H:i:s') : date('Y-m-d H:i:s');
+    try {
+        db_exec(
+            'UPDATE company_sms_orders SET status=?, paid_at=?, confirmed_by=?, note=?, last_error=?, updated_at=? WHERE id=? AND status <> ?',
+            'ssisssis',
+            [
+                'paid',
+                $now,
+                max(0, $confirmedBy),
+                mb_substr($note, 0, 255),
+                '',
+                $now,
+                $id,
+                'paid',
+            ]
+        );
+        db_exec("REPLACE INTO schema_meta (k, v) VALUES (?, '1')", 's', [$flag]);
+    } catch (Throwable $e) {
+        // Credits already applied; still try to mark paid.
+        try {
+            db_exec(
+                'UPDATE company_sms_orders SET status=?, paid_at=?, confirmed_by=?, updated_at=? WHERE id=?',
+                'ssiis',
+                ['paid', $now, max(0, $confirmedBy), $now, $id]
+            );
+        } catch (Throwable $e2) {
+        }
+    }
+    company_sms_announce_dismiss((int) ($fresh['user_id'] ?? 0));
+    if (function_exists('desk_notifications_cache_bust_company')) {
+        desk_notifications_cache_bust_company($cid);
+    }
+    $fresh = company_sms_order_by_id($id) ?: $fresh;
+    return [
+        'ok' => true,
+        'order' => $fresh,
+        'credits' => (int) ($credited['credits'] ?? 0),
+    ];
+}
+
+function company_sms_apply_order_status(array $order, string $status, string $error = ''): array
+{
+    $id = (int) ($order['id'] ?? 0);
+    if ($id < 1) {
+        return $order;
+    }
+    if (($order['status'] ?? '') === 'paid') {
+        return $order;
+    }
+    $status = strtolower(trim($status));
+    if ($status === 'paid') {
+        $done = company_sms_apply_paid_order($order, 0, 'Pesapal');
+        return $done['order'] ?? $order;
+    }
+    if (!in_array($status, ['failed', 'cancelled', 'pending'], true)) {
+        return $order;
+    }
+    $now = function_exists('desk_now') ? desk_now()->format('Y-m-d H:i:s') : date('Y-m-d H:i:s');
+    try {
+        db_exec(
+            'UPDATE company_sms_orders SET status=?, last_error=?, updated_at=? WHERE id=? AND status <> ?',
+            'sssis',
+            [$status, mb_substr($error, 0, 255), $now, $id, 'paid']
+        );
+    } catch (Throwable $e) {
+    }
+    return company_sms_order_by_id($id) ?: $order;
+}
+
+function company_sms_refresh_from_pesapal(array $order): array
+{
+    $tracking = trim((string) ($order['pesapal_tracking'] ?? ''));
+    if ($tracking === '' || !function_exists('pesapal_token') || !function_exists('pesapal_transaction_status')) {
+        return $order;
+    }
+    $auth = pesapal_token();
+    if (empty($auth['ok'])) {
+        return $order;
+    }
+    $st = pesapal_transaction_status($tracking, $auth['token']);
+    if (empty($st['ok']) || ($st['status'] ?? '') === 'pending') {
+        return $order;
+    }
+    return company_sms_apply_order_status($order, (string) $st['status']);
+}
+
+/**
+ * Super-admin: confirm a pending phone/MM SMS payment and credit the desk.
+ *
+ * @return array{ok:bool,error?:string,credits?:int,order?:array}
+ */
+function company_sms_confirm_phone_order(int $orderId, int $adminUserId, string $note = ''): array
+{
+    $order = company_sms_order_by_id($orderId);
+    if (!$order) {
+        return ['ok' => false, 'error' => 'Order not found.'];
+    }
+    if (($order['method'] ?? '') !== 'phone') {
+        return ['ok' => false, 'error' => 'That order is not a mobile-money payment.'];
+    }
+    if (($order['status'] ?? '') === 'paid') {
+        return ['ok' => true, 'order' => $order];
+    }
+    if (($order['status'] ?? '') !== 'pending') {
+        return ['ok' => false, 'error' => 'Only pending phone payments can be confirmed.'];
+    }
+    return company_sms_apply_paid_order(
+        $order,
+        $adminUserId,
+        $note !== '' ? $note : 'Mobile money confirmed'
+    );
+}
+
+/**
+ * @return list<array<string,mixed>>
+ */
+function company_sms_pending_phone_orders(int $limit = 50): array
+{
+    try {
+        return db_all(
+            "SELECT o.*, c.name AS company_name
+             FROM company_sms_orders o
+             LEFT JOIN companies c ON c.id = o.company_id
+             WHERE o.method = 'phone' AND o.status = 'pending'
+             ORDER BY o.id DESC
+             LIMIT " . (int) max(1, min(200, $limit))
+        );
+    } catch (Throwable $e) {
+        return [];
+    }
+}
+
+/**
+ * @return list<array<string,mixed>>
+ */
+function company_sms_admin_company_rows(int $limit = 500): array
+{
+    try {
+        return db_all(
+            "SELECT id, name, status, sms_enabled, sms_credits
+             FROM companies
+             WHERE COALESCE(status,'') NOT IN ('deleted','archived')
+             ORDER BY (sms_enabled = 1) DESC, sms_credits DESC, name ASC
+             LIMIT " . (int) max(1, min(2000, $limit))
+        );
+    } catch (Throwable $e) {
+        return [];
+    }
+}
+
+/**
+ * @return list<array<string,mixed>>
+ */
+function company_sms_log_rows(int $companyId, int $limit = 40): array
+{
+    if ($companyId < 1) {
+        return [];
+    }
+    try {
+        return db_all(
+            'SELECT * FROM company_sms_log WHERE company_id = ? ORDER BY id DESC LIMIT ' . (int) max(1, min(200, $limit)),
+            'i',
+            [$companyId]
+        );
+    } catch (Throwable $e) {
+        return [];
+    }
 }

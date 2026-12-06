@@ -6,6 +6,61 @@ $tracking = (string) ($_GET['OrderTrackingId'] ?? $_GET['orderTrackingId'] ?? ''
 $ref = (string) ($_GET['OrderMerchantReference'] ?? $_GET['orderMerchantReference'] ?? '');
 $cancelled = isset($_GET['cancel']);
 
+// Company SMS credit packs (before website / renewal orders).
+$smsOrder = null;
+if (function_exists('company_sms_order_by_tracking') && $tracking !== '') {
+    $smsOrder = company_sms_order_by_tracking($tracking);
+}
+if (!$smsOrder && function_exists('company_sms_order_by_merchant') && $ref !== '') {
+    $smsOrder = company_sms_order_by_merchant($ref);
+}
+if ($smsOrder) {
+    if ($cancelled && ($smsOrder['status'] ?? '') !== 'paid') {
+        $smsOrder = company_sms_apply_order_status($smsOrder, 'cancelled', 'Customer cancelled payment.');
+    } else {
+        $smsOrder = company_sms_refresh_from_pesapal($smsOrder);
+    }
+    $smsStatus = (string) ($smsOrder['status'] ?? ($cancelled ? 'cancelled' : 'pending'));
+    if ($smsStatus === 'paid') {
+        $qty = (int) ($smsOrder['qty'] ?? 0);
+        $left = 0;
+        try {
+            $co = db_one('SELECT sms_credits FROM companies WHERE id = ?', 'i', [(int) ($smsOrder['company_id'] ?? 0)]);
+            $left = (int) ($co['sms_credits'] ?? 0);
+        } catch (Throwable $e) {
+            $left = 0;
+        }
+        flash(
+            'SMS payment received. '
+            . ($qty > 0 ? ($qty . ' credit' . ($qty === 1 ? '' : 's') . ' added. ') : '')
+            . $left . ' SMS left on your desk.',
+            'ok'
+        );
+        if (current_user()) {
+            redirect('company_sms.php');
+        }
+        redirect('login.php?next=company_sms.php');
+    }
+    if (in_array($smsStatus, ['cancelled', 'failed'], true)) {
+        flash(
+            $smsStatus === 'cancelled'
+                ? 'SMS payment was cancelled. You can try again from Load SMS.'
+                : 'SMS payment did not go through. Try again or use mobile money '
+                    . (function_exists('company_sms_mm_phone') ? company_sms_mm_phone() : '0779971024') . '.',
+            'err'
+        );
+        if (current_user()) {
+            redirect('company_sms_buy.php');
+        }
+        redirect('login.php?next=company_sms_buy.php');
+    }
+    flash('SMS payment is still processing. Credits appear when Pesapal confirms.', 'ok');
+    if (current_user()) {
+        redirect('company_sms.php');
+    }
+    redirect('login.php?next=company_sms.php');
+}
+
 $order = null;
 if ($tracking !== '') {
     $order = order_by_tracking($tracking);

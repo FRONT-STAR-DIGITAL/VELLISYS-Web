@@ -6969,6 +6969,65 @@ function handle_desk_welcome_dismiss(): void
     redirect($next);
 }
 
+function handle_sms_announce_dismiss(): void
+{
+    if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST' || post('action') !== 'dismiss_sms_announce') {
+        return;
+    }
+    if (!csrf_valid()) {
+        return;
+    }
+    $user = current_user();
+    if (!$user || ($user['role'] ?? '') === 'platform') {
+        return;
+    }
+    if (function_exists('company_sms_announce_dismiss')) {
+        company_sms_announce_dismiss((int) ($user['id'] ?? 0));
+    }
+    $next = function_exists('desk_safe_next')
+        ? desk_safe_next(post('next') ?: basename($_SERVER['SCRIPT_NAME'] ?? 'dashboard.php'))
+        : 'dashboard.php';
+    redirect($next);
+}
+
+function render_sms_announce_pop(array $user): void
+{
+    if (!function_exists('company_sms_announce_pending') || !company_sms_announce_pending($user)) {
+        return;
+    }
+    // Welcome / expiry gates take priority on first paint.
+    if (function_exists('desk_welcome_pending') && desk_welcome_pending($user)) {
+        return;
+    }
+    $company = function_exists('current_company') ? current_company() : null;
+    if ($company && function_exists('company_access_expired') && company_access_expired($company)) {
+        return;
+    }
+    $price = function_exists('company_sms_unit_price') ? company_sms_unit_price() : 45;
+    $here = basename($_SERVER['SCRIPT_NAME'] ?? 'dashboard.php');
+    ?>
+  <div class="welcome-pop" role="dialog" aria-modal="true" aria-labelledby="sms-announce-title">
+    <div class="welcome-pop-card">
+      <p class="welcome-kicker">New on your desk</p>
+      <h2 id="sms-announce-title">Remind customers with SMS</h2>
+      <p class="welcome-lead">
+        Send short reminders on debtors, invoices, and payments — or compose your own.
+        <strong>UGX <?= (int) $price ?></strong> per SMS. Credits stay on this desk.
+      </p>
+      <div class="welcome-actions">
+        <a class="btn" href="<?= h(url('company_sms_buy.php')) ?>"><?= icon('wallet', 16) ?>Load SMS now</a>
+        <form method="post">
+          <?= csrf_field() ?>
+          <input type="hidden" name="action" value="dismiss_sms_announce">
+          <input type="hidden" name="next" value="<?= h($here) ?>">
+          <button class="btn ghost" type="submit">Later</button>
+        </form>
+      </div>
+    </div>
+  </div>
+    <?php
+}
+
 function handle_expired_account_actions(): void
 {
     if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
