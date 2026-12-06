@@ -4238,6 +4238,15 @@ function document_remind_href(array $doc): string
     if ($id < 1 || !document_is_open_debtor($doc)) {
         return '';
     }
+    // Prefer company SMS when enabled (replaces the removed Sending Mailbox path).
+    if (function_exists('company_sms_enabled') && company_sms_enabled()) {
+        $kind = 'payment';
+        $dueDate = trim((string) ($doc['due_date'] ?? ''));
+        if ($dueDate !== '' && $dueDate < date('Y-m-d')) {
+            $kind = 'overdue';
+        }
+        return company_sms_href((int) ($doc['party_id'] ?? 0), $id, $kind);
+    }
     return url('desk_mail.php?type=reminder&id=' . $id);
 }
 
@@ -4248,6 +4257,15 @@ function render_remind_button(array $doc, bool $labeled = true): void
         return;
     }
     $cls = $labeled ? 'btn ghost sm' : 'btn ghost sm icon-only';
+    $smsOn = function_exists('company_sms_enabled') && company_sms_enabled();
+    if ($smsOn) {
+        $credits = function_exists('company_sms_credits') ? company_sms_credits() : 0;
+        $title = $credits > 0 ? ('Send SMS (' . $credits . ' left)') : 'Send SMS (no credits left)';
+        ?>
+      <a class="<?= h($cls) ?>" href="<?= h($href) ?>" title="<?= h($title) ?>" aria-label="<?= h($title) ?>"><?= icon('phone', 15) ?><?php if ($labeled): ?> SMS<?php endif; ?></a>
+        <?php
+        return;
+    }
     ?>
       <a class="<?= h($cls) ?>" href="<?= h($href) ?>" title="Remind on WhatsApp" aria-label="Remind on WhatsApp"><?= icon('whatsapp', 15) ?><?php if ($labeled): ?> Remind<?php endif; ?></a>
     <?php

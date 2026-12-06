@@ -605,3 +605,384 @@ function sms_cron_authorized(?string $key): bool
     }
     return hash_equals($secret, $key);
 }
+
+/* ── Company SMS credits (manual desk send; separate from platform admin SMS) ── */
+
+function company_sms_enabled(?array $company = null): bool
+{
+    $company = $company ?? (function_exists('current_company') ? current_company() : null);
+    if (!$company) {
+        return false;
+    }
+    if (!function_exists('db_has_column') || !db_has_column(db(), 'companies', 'sms_enabled')) {
+        return false;
+    }
+    return (int) ($company['sms_enabled'] ?? 0) === 1;
+}
+
+function company_sms_credits(?array $company = null): int
+{
+    $company = $company ?? (function_exists('current_company') ? current_company() : null);
+    if (!$company) {
+        return 0;
+    }
+    if (!function_exists('db_has_column') || !db_has_column(db(), 'companies', 'sms_credits')) {
+        return 0;
+    }
+    return max(0, (int) ($company['sms_credits'] ?? 0));
+}
+
+/** Phone already on the client/party (primary, then phone2). Never ask again on the SMS form. */
+function company_sms_party_phone(?array $party): string
+{
+    if (!$party) {
+        return '';
+    }
+    $phone = trim((string) ($party['phone'] ?? ''));
+    if ($phone === '' || sms_normalize_number($phone) === '') {
+        $phone = trim((string) ($party['phone2'] ?? ''));
+    }
+    if ($phone === '' || sms_normalize_number($phone) === '') {
+        return '';
+    }
+    return $phone;
+}
+
+/** Default ≤160-char templates for desk client reminders. */
+function company_sms_default_templates(): array
+{
+    return [
+        'balance' => '{brand}: Hi {name}, balance due is {amount}. Please settle soon. Thank you.',
+        'overdue' => '{brand}: Hi {name}, {amount} is overdue. Please pay to keep your account current. Thank you.',
+        'payment' => '{brand}: Reminder for {name} — please pay {amount}. Thank you.',
+    ];
+}
+
+/**
+ * @return array<string,string>
+ */
+function company_sms_template_labels(): array
+{
+    return [
+        'balance' => 'Balance due',
+        'overdue' => 'Overdue',
+        'payment' => 'Payment reminder',
+    ];
+}
+
+/**
+ * @param array<string,string> $vars brand, name, amount
+ */
+function company_sms_render(string $kind, array $vars): string
+{
+    $defaults = company_sms_default_templates();
+    if (!isset($defaults[$kind])) {
+        $kind = 'balance';
+    }
+    $brand = trim((string) ($vars['brand'] ?? 'Vellisys'));
+    $name = trim((string) ($vars['name'] ?? 'client'));
+    $amount = trim((string) ($vars['amount'] ?? ''));
+    $cut = static function (string $s, int $n): string {
+        if (function_exists('mb_strlen') && function_exists('mb_substr')) {
+            return mb_strlen($s) > $n ? (mb_substr($s, 0, max(1, $n - 1)) . '…') : $s;
+        }
+        return strlen($s) > $n ? (substr($s, 0, max(1, $n - 3)) . '...') : $s;
+    };
+    $brand = $cut($brand, 28);
+    $name = $cut($name, 36);
+    $msg = str_replace(
+        ['{brand}', '{name}', '{amount}'],
+        [$brand, $name, $amount !== '' ? $amount : 'an amount'],
+        $defaults[$kind]
+    );
+    $msg = trim(preg_replace('/\s+/', ' ', $msg) ?? $msg);
+    if (function_exists('mb_strlen') && mb_strlen($msg) > SMS_MAX_LEN) {
+        $msg = mb_substr($msg, 0, SMS_MAX_LEN - 1) . '…';
+    } elseif (strlen($msg) > SMS_MAX_LEN) {
+        $msg = substr($msg, 0, SMS_MAX_LEN - 3) . '...';
+    }
+    return $msg;
+}
+
+function company_sms_log(
+    int $companyId,
+    int $partyId,
+    int $documentId,
+    int $userId,
+    string $kind,
+    string $number,
+    string $message,
+    bool $ok,
+    string $error = ''
+): void {
+    if (!function_exists('db_exec')) {
+        return;
+    }
+    try {
+        $cut = static function (string $s, int $n): string {
+            if (function_exists('mb_substr')) {
+                return mb_substr($s, 0, $n);
+            }
+            return substr($s, 0, $n);
+        };
+        db_exec(
+            'INSERT INTO company_sms_log (company_id, party_id, document_id, user_id, kind, phone, body, status, error, created_at)
+             VALUES (?,?,?,?,?,?,?,?,?,NOW())',
+            'iiiisssss',
+            [
+                $companyId,
+                $partyId,
+                $documentId,
+                $userId,
+                $cut($kind, 40),
+                $cut(sms_normalize_number($number), 40),
+                $cut($message, 200),
+                $ok ? 'sent' : 'failed',
+                $cut($error, 190),
+            ]
+        );
+    } catch (Throwable $e) {
+        // Never block the send path if the log table is missing.
+    }
+}
+
+/**
+ * Atomically spend 1 company SMS credit. Returns false when none left / SMS off.
+ */
+function company_sms_spend_credit(int $companyId): bool
+{
+    if ($companyId < 1) {
+        return false;
+    }
+    if (!function_exists('db_has_column')
+        || !db_has_column(db(), 'companies', 'sms_credits')
+        || !db_has_column(db(), 'companies', 'sms_enabled')) {
+        return false;
+    }
+    try {
+        $stmt = db_prepare(
+            'UPDATE companies SET sms_credits = sms_credits - 1
+             WHERE id = ? AND sms_enabled = 1 AND sms_credits > 0',
+            'i',
+            [$companyId]
+        );
+        $stmt->execute();
+        $n = (int) $stmt->affected_rows;
+        $stmt->close();
+        return $n === 1;
+    } catch (Throwable $e) {
+        return false;
+    }
+}
+
+function company_sms_refund_credit(int $companyId): void
+{
+    if ($companyId < 1
+        || !function_exists('db_has_column')
+        || !db_has_column(db(), 'companies', 'sms_credits')) {
+        return;
+    }
+    try {
+        db_exec('UPDATE companies SET sms_credits = sms_credits + 1 WHERE id = ?', 'i', [$companyId]);
+    } catch (Throwable $e) {
+    }
+}
+
+/**
+ * Super-admin: enable/disable + optional top-up (credits added, never reduced here).
+ *
+ * @return array{ok:bool,error?:string,credits?:int,enabled?:bool}
+ */
+function company_sms_admin_save(int $companyId, bool $enabled, int $topUp): array
+{
+    if ($companyId < 1) {
+        return ['ok' => false, 'error' => 'Company not found.'];
+    }
+    if (!function_exists('db_has_column')
+        || !db_has_column(db(), 'companies', 'sms_enabled')
+        || !db_has_column(db(), 'companies', 'sms_credits')) {
+        return ['ok' => false, 'error' => 'SMS credit columns are not ready yet. Reload and try again.'];
+    }
+    if ($topUp < 0) {
+        return ['ok' => false, 'error' => 'Top-up cannot be negative.'];
+    }
+    if ($topUp > 100000) {
+        return ['ok' => false, 'error' => 'Top-up is too large (max 100,000).'];
+    }
+    try {
+        if ($topUp > 0) {
+            db_exec(
+                'UPDATE companies SET sms_enabled = ?, sms_credits = sms_credits + ? WHERE id = ?',
+                'iii',
+                [$enabled ? 1 : 0, $topUp, $companyId]
+            );
+        } else {
+            db_exec(
+                'UPDATE companies SET sms_enabled = ? WHERE id = ?',
+                'ii',
+                [$enabled ? 1 : 0, $companyId]
+            );
+        }
+        $row = db_one('SELECT sms_enabled, sms_credits FROM companies WHERE id = ?', 'i', [$companyId]);
+        return [
+            'ok' => true,
+            'enabled' => (int) ($row['sms_enabled'] ?? 0) === 1,
+            'credits' => (int) ($row['sms_credits'] ?? 0),
+        ];
+    } catch (Throwable $e) {
+        return ['ok' => false, 'error' => 'Could not save SMS credits.'];
+    }
+}
+
+/**
+ * Manual company SMS to a client. Uses party phone only (no separate phone input).
+ * Deducts 1 credit before EgoSMS; refunds if the gateway fails.
+ *
+ * @return array{ok:bool,error?:string,credits?:int,phone?:string,body?:string}
+ */
+function company_sms_send_manual(
+    array $company,
+    array $party,
+    string $kind,
+    string $amountLabel = '',
+    int $documentId = 0,
+    int $userId = 0
+): array {
+    $companyId = (int) ($company['id'] ?? 0);
+    $partyId = (int) ($party['id'] ?? 0);
+    if ($companyId < 1 || $partyId < 1) {
+        return ['ok' => false, 'error' => 'Client or company is missing.'];
+    }
+    if (!company_sms_enabled($company)) {
+        return ['ok' => false, 'error' => 'SMS is not enabled for this desk. Ask Vellisys to turn it on.'];
+    }
+    $credits = company_sms_credits($company);
+    if ($credits < 1) {
+        return [
+            'ok' => false,
+            'error' => 'No SMS credits left. Ask Vellisys to top up (even if the EgoSMS pool still has balance).',
+            'credits' => 0,
+        ];
+    }
+    $phone = company_sms_party_phone($party);
+    if ($phone === '') {
+        return [
+            'ok' => false,
+            'error' => 'This client has no phone on file. Edit the client and add a phone number, then send again.',
+        ];
+    }
+    $labels = company_sms_template_labels();
+    if (!isset($labels[$kind])) {
+        $kind = 'balance';
+    }
+    $brand = '';
+    if (function_exists('branding_for')) {
+        $b = branding_for($companyId) ?: [];
+        $brand = trim((string) ($b['name'] ?? ''));
+    }
+    if ($brand === '') {
+        $brand = trim((string) ($company['name'] ?? 'Desk'));
+    }
+    $body = company_sms_render($kind, [
+        'brand' => $brand,
+        'name' => (string) ($party['name'] ?? 'client'),
+        'amount' => $amountLabel,
+    ]);
+
+    if (!company_sms_spend_credit($companyId)) {
+        return [
+            'ok' => false,
+            'error' => 'No SMS credits left. Ask Vellisys to top up (even if the EgoSMS pool still has balance).',
+            'credits' => 0,
+        ];
+    }
+
+    $sent = sms_egosms_send($phone, $body);
+    $ok = !empty($sent['ok']);
+    if (!$ok) {
+        company_sms_refund_credit($companyId);
+    }
+    company_sms_log(
+        $companyId,
+        $partyId,
+        $documentId,
+        $userId,
+        $kind,
+        $phone,
+        $body,
+        $ok,
+        (string) ($sent['error'] ?? '')
+    );
+    $left = 0;
+    try {
+        $row = db_one('SELECT sms_credits FROM companies WHERE id = ?', 'i', [$companyId]);
+        $left = max(0, (int) ($row['sms_credits'] ?? 0));
+    } catch (Throwable $e) {
+        $left = max(0, $credits - ($ok ? 1 : 0));
+    }
+    if (!$ok) {
+        return [
+            'ok' => false,
+            'error' => (string) ($sent['error'] ?? 'SMS failed'),
+            'credits' => $left,
+            'phone' => $phone,
+            'body' => $body,
+        ];
+    }
+    return [
+        'ok' => true,
+        'credits' => $left,
+        'phone' => $phone,
+        'body' => $body,
+    ];
+}
+
+function company_sms_href(?int $partyId = null, ?int $documentId = null, string $kind = 'balance'): string
+{
+    $q = [];
+    if ($documentId !== null && $documentId > 0) {
+        $q['document'] = (string) $documentId;
+    }
+    if ($partyId !== null && $partyId > 0) {
+        $q['party'] = (string) $partyId;
+    }
+    if ($kind !== '' && isset(company_sms_template_labels()[$kind])) {
+        $q['kind'] = $kind;
+    }
+    $qs = $q ? ('?' . http_build_query($q)) : '';
+    return url('company_sms.php' . $qs);
+}
+
+function render_company_sms_button(?array $doc = null, ?array $party = null, bool $labeled = true): void
+{
+    if (!company_sms_enabled()) {
+        return;
+    }
+    $docId = (int) ($doc['id'] ?? 0);
+    $partyId = (int) ($party['id'] ?? ($doc['party_id'] ?? 0));
+    if ($docId < 1 && $partyId < 1) {
+        return;
+    }
+    // Prefer document context for amount; skip non-debtor docs when given.
+    if ($doc && function_exists('document_is_open_debtor') && !document_is_open_debtor($doc) && $partyId < 1) {
+        return;
+    }
+    $kind = 'balance';
+    if ($doc && function_exists('document_is_open_debtor') && document_is_open_debtor($doc)) {
+        $dueDate = trim((string) ($doc['due_date'] ?? ''));
+        if ($dueDate !== '' && $dueDate < date('Y-m-d')) {
+            $kind = 'overdue';
+        } else {
+            $kind = 'payment';
+        }
+    }
+    $href = company_sms_href($partyId > 0 ? $partyId : null, $docId > 0 ? $docId : null, $kind);
+    $cls = $labeled ? 'btn ghost sm' : 'btn ghost sm icon-only';
+    $credits = company_sms_credits();
+    $title = $credits > 0
+        ? ('Send SMS (' . $credits . ' left)')
+        : 'Send SMS (no credits left)';
+    ?>
+      <a class="<?= h($cls) ?>" href="<?= h($href) ?>" title="<?= h($title) ?>" aria-label="<?= h($title) ?>"><?= icon('phone', 15) ?><?php if ($labeled): ?> SMS<?php endif; ?></a>
+    <?php
+}

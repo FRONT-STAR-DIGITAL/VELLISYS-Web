@@ -90,6 +90,14 @@ layout_start($party['name'], $user);
   <div class="actions page-actions">
     <a class="btn ghost" href="<?= h(export_query('party', ['id' => (string) $id])) ?>"><?= icon('download', 16) ?>CSV</a>
     <a class="btn ghost" href="<?= h(url('client_edit.php?id=' . $id)) ?>"><?= icon('pencil') ?>Edit</a>
+    <?php if (function_exists('company_sms_enabled') && company_sms_enabled() && party_status($party) !== 'deleted'): ?>
+      <?php
+        $smsCredits = company_sms_credits();
+        $smsKind = $owed > 0.009 ? 'payment' : 'balance';
+        $smsHref = company_sms_href($id, $payInvoice ? (int) $payInvoice['id'] : null, $smsKind);
+      ?>
+      <a class="btn ghost" href="<?= h($smsHref) ?>" title="<?= $smsCredits > 0 ? h($smsCredits . ' SMS left') : 'No SMS credits left' ?>"><?= icon('phone', 16) ?>Send SMS<?php if ($smsCredits >= 0): ?> <span class="mono">(<?= (int) $smsCredits ?>)</span><?php endif; ?></a>
+    <?php endif; ?>
     <?php if (party_status($party) !== 'deleted'): ?>
       <form method="post" action="<?= h(url('client_action.php')) ?>">
         <?= csrf_field() ?>

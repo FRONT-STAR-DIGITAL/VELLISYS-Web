@@ -56,7 +56,41 @@ function db_has_column(mysqli $db, string $table, string $column, bool $refresh 
 /** Bump when folio_ensure_* / migrate paths change so one request re-runs schema ensures after deploy. */
 function folio_schema_stamp(): string
 {
-    return '88';
+    return '89';
+}
+
+/** Per-company SMS credits on the shared EgoSMS pool (manual desk send only). */
+function folio_ensure_company_sms_credits(mysqli $db): void
+{
+    static $ready = false;
+    if ($ready) {
+        return;
+    }
+    $ready = true;
+    if (!db_has_column($db, 'companies', 'sms_enabled')) {
+        @$db->query('ALTER TABLE companies ADD COLUMN sms_enabled TINYINT(1) NOT NULL DEFAULT 0');
+        db_has_column($db, 'companies', 'sms_enabled', true);
+    }
+    if (!db_has_column($db, 'companies', 'sms_credits')) {
+        @$db->query('ALTER TABLE companies ADD COLUMN sms_credits INT UNSIGNED NOT NULL DEFAULT 0');
+        db_has_column($db, 'companies', 'sms_credits', true);
+    }
+    @$db->query("CREATE TABLE IF NOT EXISTS company_sms_log (
+      id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+      company_id INT UNSIGNED NOT NULL DEFAULT 0,
+      party_id INT UNSIGNED NOT NULL DEFAULT 0,
+      document_id INT UNSIGNED NOT NULL DEFAULT 0,
+      user_id INT UNSIGNED NOT NULL DEFAULT 0,
+      kind VARCHAR(40) NOT NULL DEFAULT '',
+      phone VARCHAR(40) NOT NULL DEFAULT '',
+      body VARCHAR(200) NOT NULL DEFAULT '',
+      status VARCHAR(20) NOT NULL DEFAULT '',
+      error VARCHAR(190) NOT NULL DEFAULT '',
+      created_at DATETIME NOT NULL,
+      KEY company_sms_log_created (created_at),
+      KEY company_sms_log_company (company_id),
+      KEY company_sms_log_party (party_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
 }
 
 /** Company id on platform alerts so password-reset Open lands on that desk. */
@@ -1914,6 +1948,7 @@ function folio_migrate(mysqli $db): void
     folio_ensure_expiry_grace($db);
     folio_ensure_renewal_orders($db);
     folio_ensure_platform_alert_company($db);
+    folio_ensure_company_sms_credits($db);
 
     $tables = $db->query("SHOW TABLES LIKE 'users'");
     if (!$tables || $tables->num_rows === 0) {

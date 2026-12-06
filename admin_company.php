@@ -179,6 +179,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $error = 'Could not save the location.';
         }
     }
+    if ($action === 'sms_credits') {
+        $enabled = !empty($_POST['sms_enabled']);
+        $topUp = (int) post('sms_topup');
+        $done = company_sms_admin_save($id, $enabled, $topUp);
+        if (empty($done['ok'])) {
+            $error = (string) ($done['error'] ?? 'Could not save SMS credits.');
+        } else {
+            $msg = 'SMS ' . (!empty($done['enabled']) ? 'enabled' : 'disabled')
+                . ' · ' . (int) ($done['credits'] ?? 0) . ' credits remaining';
+            if ($topUp > 0) {
+                $msg .= ' (added ' . $topUp . ')';
+            }
+            flash($msg . '.');
+            redirect('admin_company.php?id=' . $id . '#sms-credits');
+        }
+    }
     if ($action === 'branding') {
         $color = parse_hex_color(post('brand_color'), '#82B440');
         $accent = parse_hex_color(post('brand_accent'), '#C6A15B');
@@ -1014,6 +1030,35 @@ $locUgRegion = in_array($locRegion, uganda_regions(), true) ? $locRegion : '';
       <?php endif; ?>
   </div>
 </div>
+
+<form class="card form-wide" method="post" style="margin-top:16px" id="sms-credits">
+  <?= csrf_field() ?>
+  <input type="hidden" name="id" value="<?= $id ?>">
+  <input type="hidden" name="action" value="sms_credits">
+  <div class="card-head"><h2><?= icon('phone', 16) ?>SMS credits</h2></div>
+  <div class="form-grid" style="padding:0 22px">
+    <div>
+      <label class="check" style="margin-top:22px">
+        <input type="checkbox" name="sms_enabled" value="1" <?= company_sms_enabled($company) ? 'checked' : '' ?>>
+        Enable SMS for this desk
+      </label>
+      <p class="hint">Shared EgoSMS pool. Desk staff send manually only — no auto reminders, no receipt SMS to their clients.</p>
+    </div>
+    <div>
+      <label for="sms_credits_left">Credits remaining</label>
+      <input id="sms_credits_left" value="<?= (int) company_sms_credits($company) ?>" readonly>
+      <p class="hint">1 credit = 1 SMS ≤160 characters (priced ~45 UGX commercially).</p>
+    </div>
+    <div>
+      <label for="sms_topup">Top up credits</label>
+      <input id="sms_topup" name="sms_topup" type="number" min="0" max="100000" step="1" value="0" placeholder="e.g. 100">
+      <p class="hint">Enter how many the client bought (for example 100). Leave 0 to only change the enable toggle.</p>
+    </div>
+  </div>
+  <div class="actions" style="padding:0 22px 22px">
+    <button class="btn" type="submit"><?= icon('check') ?>Save SMS credits</button>
+  </div>
+</form>
 
 <form class="card form-wide" method="post" style="margin-top:16px" id="term">
   <?= csrf_field() ?>

@@ -377,7 +377,7 @@ layout_start('Settings', $user);
 <div class="page-head">
   <div>
     <h1><?= icon('settings') ?>Settings</h1>
-    <p class="lede">Letterhead, colours, and your currency. Quotations, invoices, receipts, headed letters, debtor reminders, notes to creditors and custom mail leave from the company mailbox Vellisys assigned - you cannot change it here.</p>
+    <p class="lede">Letterhead, colours, and your currency. Client payment reminders use SMS when Vellisys has enabled credits for this desk (manual send only).</p>
   </div>
 </div>
 
@@ -447,6 +447,16 @@ layout_start('Settings', $user);
         <span class="finance-status-pill"><?= h((string) ($deskStatus['label'] ?? 'Unknown')) ?></span>
         <p class="finance-status-detail"><?= h((string) ($deskStatus['detail'] ?? '')) ?></p>
       </div>
+
+      <?php if ($financeCo && function_exists('company_sms_enabled') && company_sms_enabled($financeCo)): ?>
+        <div class="account-chip" style="margin:12px 0" id="sms">
+          <?= icon('phone', 22) ?>
+          <div>
+            <strong>SMS credits</strong>
+            <span><?= (int) company_sms_credits($financeCo) ?> remaining · manual send only from a client or open invoice (uses the phone on the client record)</span>
+          </div>
+        </div>
+      <?php endif; ?>
 
       <?php if ($isTestingDesk): ?>
         <div class="finance-metrics">
