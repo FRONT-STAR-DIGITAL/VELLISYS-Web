@@ -479,7 +479,7 @@ function layout_start(string $title, array $user, array $opts = []): void
           <details class="top-bell">
             <summary class="header-settings<?= $noteCount ? ' has-badge' : '' ?>" title="Notifications" aria-label="Notifications">
               <?= icon('bell', 20) ?>
-              <?php if ($noteCount): ?><span class="top-bell-count"><?= $noteCount > 9 ? '9+' : $noteCount ?></span><?php endif; ?>
+              <?php if ($noteCount): ?><span class="top-bell-count"><?= (int) $noteCount ?></span><?php endif; ?>
             </summary>
             <div class="top-bell-panel">
               <strong>Coming up</strong>
@@ -683,7 +683,7 @@ function layout_admin_start(string $title, array $user): void
         <details class="top-bell">
           <summary class="header-settings<?= $noteCount ? ' has-badge' : '' ?>" title="Notifications" aria-label="Notifications">
             <?= icon('bell', 20) ?>
-            <?php if ($noteCount): ?><span class="top-bell-count"><?= $noteCount > 9 ? '9+' : $noteCount ?></span><?php endif; ?>
+            <?php if ($noteCount): ?><span class="top-bell-count"><?= (int) $noteCount ?></span><?php endif; ?>
           </summary>
           <div class="top-bell-panel">
             <strong>Platform</strong>

@@ -5574,7 +5574,7 @@ a.branch-activity-row:hover { text-decoration: none; }
   right: -4px;
   min-width: 18px;
   height: 18px;
-  padding: 0 4px;
+  padding: 0 5px;
   border-radius: 999px;
   background: #b42318;
   color: #fff;
@@ -5584,6 +5584,7 @@ a.branch-activity-row:hover { text-decoration: none; }
   align-items: center;
   justify-content: center;
   line-height: 1;
+  white-space: nowrap;
   z-index: 2;
   pointer-events: none;
 }
