@@ -1427,11 +1427,11 @@ function desk_notifications(int $limit = 40, ?array $forUser = null): array
                     ));
                 }
             }
-            // Feedback replies addressed to this login only.
+            // Feedback replies / platform outreach addressed to this login only.
             if ($uid > 0 && function_exists('desk_feedback_for_company')) {
                 try {
                     $replies = db_all(
-                        "SELECT id, reply_body, replied_at FROM desk_feedback
+                        "SELECT id, message, reply_body, replied_at FROM desk_feedback
                          WHERE user_id = ? AND status = 'replied' AND reply_body IS NOT NULL AND reply_body <> ''
                            AND replied_at IS NOT NULL AND replied_at > DATE_SUB(NOW(), INTERVAL 14 DAY)
                          ORDER BY replied_at DESC LIMIT 5",
@@ -1439,14 +1439,26 @@ function desk_notifications(int $limit = 40, ?array $forUser = null): array
                         [$uid]
                     );
                     foreach ($replies as $r) {
+                        $openPath = function_exists('desk_feedback_open_path_from_row')
+                            ? desk_feedback_open_path_from_row($r)
+                            : '';
+                        if ($openPath === '') {
+                            $openPath = 'feedback.php';
+                        }
+                        $fromPlatform = function_exists('desk_feedback_is_platform_start')
+                            && desk_feedback_is_platform_start($r);
+                        $isSms = $openPath === 'company_sms_buy.php' || $openPath === 'company_sms.php';
+                        $title = $isSms
+                            ? 'New! Remind customers with SMS'
+                            : ($fromPlatform ? 'Message from Vellisys' : 'Vellisys replied to your help request');
                         $items[] = [
-                            'type' => 'feedback_reply',
+                            'type' => $isSms ? 'sms_announce' : 'feedback_reply',
                             'tone' => 'info',
-                            'title' => 'Vellisys replied to your help request',
+                            'title' => $title,
                             'meta' => clip_text((string) ($r['reply_body'] ?? ''), 70),
-                            'href' => url('feedback.php'),
+                            'href' => url($openPath),
                             'key' => 'feedback-reply:' . (int) $r['id'],
-                            'sort' => '0-fb-' . (int) $r['id'],
+                            'sort' => ($isSms ? '0-sms-fb-' : '0-fb-') . (int) $r['id'],
                         ];
                     }
                 } catch (Throwable $e) {

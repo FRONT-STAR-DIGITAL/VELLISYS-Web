@@ -9,10 +9,28 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     csrf_check();
     $action = post('action');
     if ($action === 'start') {
+        $companyRaw = trim((string) post('company_id'));
+        $openPath = desk_feedback_safe_open_path((string) post('open_path'));
+        $message = (string) post('message');
+        if ($companyRaw === 'all') {
+            $result = desk_feedback_start_from_platform_all($message, (int) $user['id'], $openPath);
+            if (empty($result['ok'])) {
+                flash((string) ($result['error'] ?? 'Could not message company desks.'), 'err');
+                redirect('admin_feedback.php');
+            }
+            $extra = '';
+            if ((int) ($result['failed'] ?? 0) > 0) {
+                $extra = ' · ' . (int) $result['failed'] . ' skipped (no desk login)';
+            }
+            $where = $openPath === 'company_sms_buy.php' ? ' (tap opens Load SMS)' : '';
+            flash('Message sent to ' . (int) ($result['sent'] ?? 0) . ' companies' . $where . $extra . '.');
+            redirect('admin_feedback.php');
+        }
         $result = desk_feedback_start_from_platform(
-            (int) post('company_id'),
-            (string) post('message'),
-            (int) $user['id']
+            (int) $companyRaw,
+            $message,
+            (int) $user['id'],
+            $openPath
         );
         if (!$result['ok']) {
             flash($result['error'] ?? 'Could not start that conversation.', 'err');
@@ -23,7 +41,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             notify_desk_feedback_reply($row);
         }
         $cname = (string) (($result['company']['name'] ?? '') ?: 'company');
-        flash('Message sent to ' . $cname . ' on Feedback' . (!empty($result['recipient']['email']) ? ' and by email.' : '.'));
+        $where = $openPath === 'company_sms_buy.php' ? ' Tap opens Load SMS.' : '';
+        flash('Message sent to ' . $cname . ' on Feedback' . (!empty($result['recipient']['email']) ? ' and by email.' : '.') . $where);
         redirect('admin_feedback.php?id=' . (int) ($result['id'] ?? 0));
     }
     $id = (int) post('id');
@@ -124,10 +143,17 @@ if ($id > 0) {
 $open = desk_feedback_open(80);
 $done = desk_feedback_done(40);
 $preCompany = (int) ($_GET['company'] ?? 0);
+$preAll = isset($_GET['all']) || strtolower((string) ($_GET['company'] ?? '')) === 'all';
+$preOpen = desk_feedback_safe_open_path((string) ($_GET['open'] ?? ''));
+$smsAnnounceText = 'New on your desk: remind customers with SMS from debtors, invoices, and payments - or compose your own. UGX '
+    . (function_exists('company_sms_unit_price') ? (int) company_sms_unit_price() : 45)
+    . ' per SMS. Credits stay on this desk. Tap this notice to load SMS.';
+$prefillSms = isset($_GET['sms']) || $preOpen === 'company_sms_buy.php';
 try {
     $companyChoices = db_all(
         "SELECT id, name FROM companies
          WHERE COALESCE(testing_mode, 0) = 0
+           AND COALESCE(status,'') NOT IN ('deleted','archived','suspended')
          ORDER BY name ASC
          LIMIT 500"
     );
@@ -154,23 +180,51 @@ $pill = static function (string $status): string {
 
 <div class="card" style="margin-bottom:24px">
   <div class="card-head"><h2><?= icon('send', 16) ?>Message a company</h2></div>
-  <form method="post" class="pad-form">
+  <form method="post" class="pad-form" id="desk-message-form">
     <?= csrf_field() ?>
     <input type="hidden" name="action" value="start">
     <label for="company_id">Company
       <select id="company_id" name="company_id" required>
         <option value="">Select a company…</option>
+        <option value="all"<?= $preAll ? ' selected' : '' ?>>All companies</option>
         <?php foreach ($companyChoices as $c): ?>
-          <option value="<?= (int) $c['id'] ?>"<?= $preCompany === (int) $c['id'] ? ' selected' : '' ?>><?= h((string) $c['name']) ?></option>
+          <option value="<?= (int) $c['id'] ?>"<?= !$preAll && $preCompany === (int) $c['id'] ? ' selected' : '' ?>><?= h((string) $c['name']) ?></option>
         <?php endforeach; ?>
       </select>
     </label>
-    <label for="start_message">Message
-      <textarea id="start_message" name="message" required minlength="2" maxlength="4000" rows="4" placeholder="Write to the desk - they will see this on Feedback and get an email when possible."></textarea>
+    <label for="open_path">When they tap the notice
+      <select id="open_path" name="open_path">
+        <option value=""<?= $preOpen === '' ? ' selected' : '' ?>>Feedback inbox</option>
+        <option value="company_sms_buy.php"<?= $preOpen === 'company_sms_buy.php' ? ' selected' : '' ?>>Load SMS</option>
+      </select>
     </label>
-    <p class="hint">Goes to the company’s desk admin (first admin login). Reply threads stay on this Feedback inbox.</p>
-    <button class="btn" type="submit"><?= icon('send', 16) ?>Send to desk</button>
+    <label for="start_message">Message
+      <textarea id="start_message" name="message" required minlength="2" maxlength="4000" rows="4" placeholder="Write to the desk - they will see this on Feedback and get an email when possible."><?= $prefillSms ? h($smsAnnounceText) : '' ?></textarea>
+    </label>
+    <p class="hint">
+      Goes to each company’s desk admin (first admin login). Choose <strong>All companies</strong> to broadcast.
+      Pick <strong>Load SMS</strong> so the desk notification opens the buy page.
+    </p>
+    <div class="actions" style="flex-wrap:wrap;gap:8px">
+      <button class="btn" type="submit"><?= icon('send', 16) ?>Send to desk</button>
+      <button class="btn ghost" type="button" id="sms-announce-prefill"><?= icon('phone', 16) ?>SMS feature to all</button>
+    </div>
   </form>
+  <script>
+  (function () {
+    var btn = document.getElementById('sms-announce-prefill');
+    if (!btn) return;
+    btn.addEventListener('click', function () {
+      var company = document.getElementById('company_id');
+      var open = document.getElementById('open_path');
+      var msg = document.getElementById('start_message');
+      if (company) company.value = 'all';
+      if (open) open.value = 'company_sms_buy.php';
+      if (msg) msg.value = <?= json_encode($smsAnnounceText, JSON_UNESCAPED_UNICODE) ?>;
+      if (msg) msg.focus();
+    });
+  })();
+  </script>
 </div>
 
 <div class="card" style="margin-bottom:24px">

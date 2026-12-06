@@ -60,11 +60,48 @@ function desk_feedback_recipient_user(int $companyId): ?array
     );
 }
 
+/** Safe desk page for platform outreach deep links (bell / email tap). */
+function desk_feedback_safe_open_path(string $path): string
+{
+    $path = basename(trim($path));
+    $ok = ['company_sms_buy.php', 'company_sms.php'];
+    return in_array($path, $ok, true) ? $path : '';
+}
+
+function desk_feedback_platform_stub(string $openPath = ''): string
+{
+    $base = 'Vellisys started this conversation.';
+    $open = desk_feedback_safe_open_path($openPath);
+    return $open !== '' ? ($base . '|open:' . $open) : $base;
+}
+
+function desk_feedback_is_platform_start(?array $row): bool
+{
+    if (!$row) {
+        return false;
+    }
+    $msg = trim((string) ($row['message'] ?? ''));
+    return str_starts_with($msg, 'Vellisys started this conversation.');
+}
+
+function desk_feedback_open_path_from_row(?array $row): string
+{
+    if (!$row) {
+        return '';
+    }
+    $msg = (string) ($row['message'] ?? '');
+    if (preg_match('/\|open:([a-z0-9_\.-]+\.php)\s*$/i', $msg, $m)) {
+        return desk_feedback_safe_open_path((string) $m[1]);
+    }
+    return '';
+}
+
 /**
  * Super admin starts a Feedback conversation with a company desk.
  * Stores outreach as a replied thread so the desk sees it under Feedback (and gets email).
+ * Optional $openPath (e.g. company_sms_buy.php) is used when the desk taps the notification.
  */
-function desk_feedback_start_from_platform(int $companyId, string $body, int $adminId): array
+function desk_feedback_start_from_platform(int $companyId, string $body, int $adminId, string $openPath = ''): array
 {
     $companyId = (int) $companyId;
     $adminId = (int) $adminId;
@@ -87,7 +124,7 @@ function desk_feedback_start_from_platform(int $companyId, string $body, int $ad
     if (!$recipient || (int) ($recipient['id'] ?? 0) < 1) {
         return ['ok' => false, 'error' => 'That company has no desk login to message yet.'];
     }
-    $stub = 'Vellisys started this conversation.';
+    $stub = desk_feedback_platform_stub($openPath);
     $id = db_exec(
         "INSERT INTO desk_feedback (company_id, user_id, message, status, reply_body, replied_by, replied_at)
          VALUES (?,?,?,'replied',?,?,NOW())",
@@ -102,6 +139,66 @@ function desk_feedback_start_from_platform(int $companyId, string $body, int $ad
     );
     $row = desk_feedback_one((int) $id);
     return ['ok' => true, 'id' => (int) $id, 'row' => $row, 'company' => $company, 'recipient' => $recipient];
+}
+
+/**
+ * Broadcast platform Feedback outreach to every non-testing, non-suspended company.
+ *
+ * @return array{ok:bool,sent:int,failed:int,skipped:int,error?:string}
+ */
+function desk_feedback_start_from_platform_all(string $body, int $adminId, string $openPath = ''): array
+{
+    $body = trim($body);
+    if (mb_strlen($body) < 2) {
+        return ['ok' => false, 'sent' => 0, 'failed' => 0, 'skipped' => 0, 'error' => 'Write a message for the desks.'];
+    }
+    try {
+        $companies = db_all(
+            "SELECT id, name FROM companies
+             WHERE COALESCE(testing_mode, 0) = 0
+               AND COALESCE(status,'') NOT IN ('deleted','archived','suspended')
+             ORDER BY name ASC
+             LIMIT 800"
+        );
+    } catch (Throwable $e) {
+        $companies = db_all(
+            "SELECT id, name FROM companies
+             WHERE COALESCE(status,'') NOT IN ('deleted','archived','suspended')
+             ORDER BY name ASC
+             LIMIT 800"
+        );
+    }
+    $sent = 0;
+    $failed = 0;
+    $skipped = 0;
+    foreach ($companies as $c) {
+        $cid = (int) ($c['id'] ?? 0);
+        if ($cid < 1) {
+            $skipped++;
+            continue;
+        }
+        $done = desk_feedback_start_from_platform($cid, $body, $adminId, $openPath);
+        if (empty($done['ok'])) {
+            $failed++;
+            continue;
+        }
+        $sent++;
+        if (!empty($done['row']) && function_exists('notify_desk_feedback_reply')) {
+            notify_desk_feedback_reply($done['row']);
+        }
+    }
+    if ($sent < 1) {
+        return [
+            'ok' => false,
+            'sent' => 0,
+            'failed' => $failed,
+            'skipped' => $skipped,
+            'error' => $failed > 0
+                ? 'Could not message any company desks.'
+                : 'No companies available to message.',
+        ];
+    }
+    return ['ok' => true, 'sent' => $sent, 'failed' => $failed, 'skipped' => $skipped];
 }
 
 function desk_feedback_for_company(int $companyId, int $limit = 40): array
@@ -231,25 +328,51 @@ function notify_desk_feedback_reply(array $row): void
     $who = (string) ($row['user_name'] ?? 'there');
     $company = (string) ($row['company_name'] ?? 'your desk');
     $reply = (string) ($row['reply_body'] ?? '');
-    $original = (string) ($row['message'] ?? '');
-    $html = vellisys_email_wrap(
-        '<p style="margin:0 0 14px">Hello ' . h($who) . ',</p>'
-        . '<p style="margin:0 0 14px">Vellisys replied to your help request for ' . h($company) . '.</p>'
-        . '<p style="margin:0 0 8px"><strong>Your note</strong></p>'
-        . '<p style="margin:0 0 14px;padding:12px;background:#f5f7fc;border:1px solid #d8dde8">' . nl2br(h($original)) . '</p>'
-        . '<p style="margin:0 0 8px"><strong>Our reply</strong></p>'
-        . '<p style="margin:0 0 16px;padding:12px;background:#FFFDF8;border:1px solid #08143A">' . nl2br(h($reply)) . '</p>'
-        . '<p style="margin:0">You can also open <a href="' . h(absolute_url('feedback.php')) . '" style="color:#1E4EFF">Feedback</a> on your desk.</p>',
-        'Help reply'
-    );
-    $text = "Hello {$who},\n\nVellisys replied to your help request.\n\nYour note:\n{$original}\n\nOur reply:\n{$reply}\n\nOpen: " . absolute_url('feedback.php');
-    send_platform_email($to, 'Vellisys replied to your help request', $html, $text, (int) ($row['user_id'] ?? 0));
+    $fromPlatform = desk_feedback_is_platform_start($row);
+    $openPath = desk_feedback_open_path_from_row($row);
+    if ($openPath === '') {
+        $openPath = 'feedback.php';
+    }
+    $openUrl = absolute_url($openPath);
+    $isSms = $openPath === 'company_sms_buy.php' || $openPath === 'company_sms.php';
+    $subject = $isSms
+        ? 'New on your desk: remind customers with SMS'
+        : ($fromPlatform ? 'Message from Vellisys' : 'Vellisys replied to your help request');
+    $title = $isSms
+        ? 'New! Remind customers with SMS'
+        : ($fromPlatform ? 'Message from Vellisys' : 'Vellisys replied to your help request');
+    $ctaLabel = $isSms ? 'Load SMS' : 'Feedback';
+    if ($fromPlatform) {
+        $html = vellisys_email_wrap(
+            '<p style="margin:0 0 14px">Hello ' . h($who) . ',</p>'
+            . '<p style="margin:0 0 14px">Vellisys sent a message for ' . h($company) . '.</p>'
+            . '<p style="margin:0 0 8px"><strong>Message</strong></p>'
+            . '<p style="margin:0 0 16px;padding:12px;background:#FFFDF8;border:1px solid #08143A">' . nl2br(h($reply)) . '</p>'
+            . '<p style="margin:0"><a href="' . h($openUrl) . '" style="color:#1E4EFF">Open ' . h($ctaLabel) . '</a></p>',
+            $isSms ? 'Load SMS' : 'Desk message'
+        );
+        $text = "Hello {$who},\n\nVellisys sent a message for {$company}.\n\n{$reply}\n\nOpen: {$openUrl}";
+    } else {
+        $original = (string) ($row['message'] ?? '');
+        $html = vellisys_email_wrap(
+            '<p style="margin:0 0 14px">Hello ' . h($who) . ',</p>'
+            . '<p style="margin:0 0 14px">Vellisys replied to your help request for ' . h($company) . '.</p>'
+            . '<p style="margin:0 0 8px"><strong>Your note</strong></p>'
+            . '<p style="margin:0 0 14px;padding:12px;background:#f5f7fc;border:1px solid #d8dde8">' . nl2br(h($original)) . '</p>'
+            . '<p style="margin:0 0 8px"><strong>Our reply</strong></p>'
+            . '<p style="margin:0 0 16px;padding:12px;background:#FFFDF8;border:1px solid #08143A">' . nl2br(h($reply)) . '</p>'
+            . '<p style="margin:0">You can also open <a href="' . h($openUrl) . '" style="color:#1E4EFF">' . h($ctaLabel) . '</a> on your desk.</p>',
+            'Help reply'
+        );
+        $text = "Hello {$who},\n\nVellisys replied to your help request.\n\nYour note:\n{$original}\n\nOur reply:\n{$reply}\n\nOpen: {$openUrl}";
+    }
+    send_platform_email($to, $subject, $html, $text, (int) ($row['user_id'] ?? 0));
     $deskUserId = (int) ($row['user_id'] ?? 0);
     if ($deskUserId > 0 && function_exists('push_notify_item')) {
         push_notify_item([
-            'title' => 'Vellisys replied to your help request',
+            'title' => $title,
             'meta' => clip_text($reply, 80),
-            'href' => url('feedback.php'),
+            'href' => url($openPath),
             'key' => 'feedback-reply:' . (int) ($row['id'] ?? 0),
         ], 'user:' . $deskUserId);
     }

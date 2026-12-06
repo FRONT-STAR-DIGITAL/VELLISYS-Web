@@ -68,8 +68,13 @@ layout_start('Feedback', $user);
             };
             ?>
           <?php
-            $fromPlatform = trim((string) ($t['message'] ?? '')) === 'Vellisys started this conversation.'
-                && trim((string) ($t['reply_body'] ?? '')) !== '';
+            $fromPlatform = function_exists('desk_feedback_is_platform_start')
+                ? (desk_feedback_is_platform_start($t) && trim((string) ($t['reply_body'] ?? '')) !== '')
+                : (trim((string) ($t['message'] ?? '')) === 'Vellisys started this conversation.'
+                    && trim((string) ($t['reply_body'] ?? '')) !== '');
+            $openPath = function_exists('desk_feedback_open_path_from_row')
+                ? desk_feedback_open_path_from_row($t)
+                : '';
             $title = $fromPlatform
                 ? clip_text((string) $t['reply_body'], 90)
                 : clip_text((string) $t['message'], 90);
@@ -96,6 +101,9 @@ layout_start('Feedback', $user);
               <div style="margin-top:12px;padding:12px;border:1px solid var(--line, #d8dde8);background:var(--panel-soft, #f7f8fc);border-radius:10px">
                 <strong style="display:block;margin-bottom:6px"><?= $fromPlatform ? 'Message from Vellisys' : 'Vellisys reply' ?></strong>
                 <p style="margin:0;white-space:pre-wrap"><?= h((string) $t['reply_body']) ?></p>
+                <?php if ($fromPlatform && $openPath === 'company_sms_buy.php'): ?>
+                  <p style="margin:10px 0 0"><a class="btn sm" href="<?= h(url('company_sms_buy.php')) ?>"><?= icon('wallet', 14) ?>Load SMS</a></p>
+                <?php endif; ?>
                 <?php if (!empty($t['replied_at'])): ?>
                   <p class="hint" style="margin:8px 0 0"><?= h(substr((string) $t['replied_at'], 0, 16)) ?></p>
                 <?php endif; ?>
