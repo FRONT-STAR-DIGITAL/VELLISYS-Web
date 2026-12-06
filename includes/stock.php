@@ -824,6 +824,7 @@ function stock_delete_button(int $id, string $class = 'btn danger sm'): void
     ?>
     <form method="post" onsubmit="return confirm('Delete this product from this location? Other branches keep their own copy. Sheets already issued keep the name. This cannot be undone.');">
       <?= csrf_field() ?>
+      <?php if (function_exists('list_nav_fields')) { list_nav_fields(); } ?>
       <input type="hidden" name="action" value="delete_item">
       <input type="hidden" name="item_id" value="<?= $id ?>">
       <button class="<?= h($class) ?>" type="submit"><?= icon('trash', 14) ?>Delete</button>

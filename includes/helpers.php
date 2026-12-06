@@ -639,8 +639,188 @@ function flash(?string $message = null, string $type = 'ok'): ?array
     return $f;
 }
 
+/**
+ * Allowlisted list/filter/pagination query keys shared across desk, sales, and admin.
+ * Ephemeral keys (edit, add, import, detail ids) are intentionally excluded.
+ *
+ * @return list<string>
+ */
+function list_nav_keys(): array
+{
+    return [
+        'p', 'sp', 'ep', 'cp', 'dp', 'ip',
+        'q', 'tab', 'bucket', 'view', 'kind', 'branch',
+        'range', 'from', 'to', 'status', 'filter', 'sort',
+        'company', 'category',
+    ];
+}
+
+/**
+ * Collect safe list navigation params from a request bag (GET or POST).
+ *
+ * @param array<string, mixed> $source
+ * @return array<string, string>
+ */
+function list_nav_collect(array $source): array
+{
+    $out = [];
+    foreach (list_nav_keys() as $key) {
+        if (!array_key_exists($key, $source)) {
+            continue;
+        }
+        $value = $source[$key];
+        if (!is_scalar($value)) {
+            continue;
+        }
+        $text = trim((string) $value);
+        if ($text === '' || strlen($text) > 200) {
+            continue;
+        }
+        if (preg_match('/[\x00-\x1f\x7f]/', $text)) {
+            continue;
+        }
+        $out[$key] = $text;
+    }
+    return $out;
+}
+
+/**
+ * Hidden fields so POST→redirect flows keep the current list page and filters.
+ *
+ * @param array<string, scalar|null> $extra
+ */
+function list_nav_fields(array $extra = []): void
+{
+    $state = array_merge(list_nav_collect($_GET), list_nav_collect($_POST));
+    foreach ($extra as $key => $value) {
+        if ($value === null || $value === '') {
+            unset($state[$key]);
+            continue;
+        }
+        if (!is_scalar($value)) {
+            continue;
+        }
+        $state[(string) $key] = (string) $value;
+    }
+    foreach ($state as $key => $value) {
+        echo '<input type="hidden" name="' . h((string) $key) . '" value="' . h((string) $value) . '" data-list-nav>' . "\n";
+    }
+}
+
+/**
+ * Sanitize a relative return path (no scheme, no ..).
+ */
+function list_nav_sanitize_return(string $raw): ?string
+{
+    $raw = trim(str_replace("\0", '', $raw));
+    if ($raw === '' || str_contains($raw, '://') || str_starts_with($raw, '//') || str_contains($raw, '..')) {
+        return null;
+    }
+    if ($raw[0] === '/') {
+        $raw = ltrim($raw, '/');
+    }
+    $hash = '';
+    if (str_contains($raw, '#')) {
+        [$raw, $frag] = explode('#', $raw, 2);
+        if ($frag !== '' && !preg_match('/^[A-Za-z0-9_.,:\/%-]+$/', $frag)) {
+            return null;
+        }
+        $hash = $frag !== '' ? ('#' . $frag) : '';
+    }
+    $qPos = strpos($raw, '?');
+    $script = $qPos === false ? $raw : substr($raw, 0, $qPos);
+    $query = $qPos === false ? '' : substr($raw, $qPos + 1);
+    $script = ltrim(str_replace('\\', '/', $script), '/');
+    if ($script === '' || str_contains($script, '/') || !preg_match('/^[A-Za-z0-9_-]+\.php$/', $script)) {
+        return null;
+    }
+    if ($query !== '' && !preg_match('/^[A-Za-z0-9_.=&%+~*,:\/-]*$/', $query)) {
+        return null;
+    }
+    parse_str($query, $qs);
+    if (!is_array($qs)) {
+        $qs = [];
+    }
+    $safeQs = list_nav_collect($qs);
+    $out = $script;
+    if ($safeQs) {
+        $out .= '?' . http_build_query($safeQs);
+    }
+    return $out . $hash;
+}
+
+/**
+ * Merge list page/filter state into same-script (or explicit return_to) redirects.
+ */
+function list_nav_apply_to_redirect(string $path): string
+{
+    if ($path === '' || preg_match('#^https?://#i', $path)) {
+        return $path;
+    }
+
+    $hash = '';
+    $bare = $path;
+    if (str_contains($bare, '#')) {
+        [$bare, $frag] = explode('#', $bare, 2);
+        $hash = '#' . $frag;
+    }
+    $qPos = strpos($bare, '?');
+    $script = $qPos === false ? $bare : substr($bare, 0, $qPos);
+    $query = $qPos === false ? '' : substr($bare, $qPos + 1);
+    $script = ltrim(str_replace('\\', '/', $script), '/');
+    parse_str($query, $qs);
+    if (!is_array($qs)) {
+        $qs = [];
+    }
+    $scriptBase = basename($script);
+
+    $explicit = list_nav_sanitize_return(trim((string) ($_POST['_list_return'] ?? $_POST['return_to'] ?? '')));
+    if ($explicit !== null) {
+        $exHash = '';
+        $exBare = $explicit;
+        if (str_contains($exBare, '#')) {
+            [$exBare, $exFrag] = explode('#', $exBare, 2);
+            $exHash = '#' . $exFrag;
+        }
+        $exQPos = strpos($exBare, '?');
+        $exScript = $exQPos === false ? $exBare : substr($exBare, 0, $exQPos);
+        $exQuery = $exQPos === false ? '' : substr($exBare, $exQPos + 1);
+        parse_str($exQuery, $exQs);
+        if (!is_array($exQs)) {
+            $exQs = [];
+        }
+        if (strcasecmp(basename($exScript), $scriptBase) === 0) {
+            foreach ($exQs as $key => $value) {
+                if (!array_key_exists($key, $qs) && is_scalar($value) && (string) $value !== '') {
+                    $qs[$key] = (string) $value;
+                }
+            }
+            if ($hash === '' && $exHash !== '') {
+                $hash = $exHash;
+            }
+        }
+    }
+
+    $currentBase = basename((string) ($_SERVER['SCRIPT_NAME'] ?? ''));
+    if ($scriptBase !== '' && $currentBase !== '' && strcasecmp($scriptBase, $currentBase) === 0) {
+        $nav = array_merge(list_nav_collect($_GET), list_nav_collect($_POST));
+        foreach ($nav as $key => $value) {
+            if (!array_key_exists($key, $qs)) {
+                $qs[$key] = $value;
+            }
+        }
+    }
+
+    $out = $script;
+    if ($qs) {
+        $out .= '?' . http_build_query($qs);
+    }
+    return $out . $hash;
+}
+
 function redirect(string $path): never
 {
+    $path = list_nav_apply_to_redirect($path);
     if (preg_match('#^https?://#i', $path)) {
         header('Location: ' . $path);
         exit;

@@ -3139,3 +3139,271 @@ document.addEventListener('click', function (e) {
   });
 })();
 
+/**
+ * Preserve list page query + mid-page scroll across POST→redirect and edit links.
+ * Desk, sales, and admin all load app.js, so one helper covers every portal.
+ */
+(function listPositionRestore() {
+  var STORAGE_KEY = 'vellisys-list-pos';
+  var NAV_KEYS = {
+    p: 1, sp: 1, ep: 1, cp: 1, dp: 1, ip: 1,
+    q: 1, tab: 1, bucket: 1, view: 1, kind: 1, branch: 1,
+    range: 1, from: 1, to: 1, status: 1, filter: 1, sort: 1,
+    company: 1, category: 1
+  };
+  var EPHEMERAL = {
+    edit: 1, add: 1, import: 1, new: 1, template: 1, preview: 1,
+    asked: 1, popup: 1, refresh: 1, paid: 1, ok: 1
+  };
+
+  function pathName() {
+    return location.pathname || '';
+  }
+
+  function scriptBase(pathname) {
+    var parts = String(pathname || '').split('/');
+    return parts[parts.length - 1] || '';
+  }
+
+  function readParams(search) {
+    try {
+      return new URLSearchParams(search || '');
+    } catch (e) {
+      return new URLSearchParams();
+    }
+  }
+
+  function listSearch(search) {
+    var src = readParams(search);
+    var out = new URLSearchParams();
+    Object.keys(NAV_KEYS).forEach(function (key) {
+      if (!src.has(key)) return;
+      var val = String(src.get(key) || '').trim();
+      if (val !== '') out.set(key, val);
+    });
+    return out.toString();
+  }
+
+  function hasEphemeral(search) {
+    var src = readParams(search);
+    return Object.keys(EPHEMERAL).some(function (key) {
+      return src.has(key) && String(src.get(key) || '').trim() !== '';
+    });
+  }
+
+  function scrollYNow() {
+    return window.scrollY || window.pageYOffset || document.documentElement.scrollTop || 0;
+  }
+
+  function isListLikePage() {
+    if (hasEphemeral(location.search)) return false;
+    if (document.querySelector('.stock-pager, .pager, [data-list-root]')) return true;
+    return document.querySelectorAll('table.grid tbody tr').length >= 2;
+  }
+
+  function rowIdFromEl(el) {
+    if (!el || !el.closest) return '';
+    var row = el.closest('[data-list-row], tr[id^="list-row-"]');
+    if (!row) return '';
+    var data = row.getAttribute('data-list-row');
+    if (data) return String(data);
+    var id = row.id || '';
+    if (id.indexOf('list-row-') === 0) return id.slice(9);
+    return '';
+  }
+
+  function rowIdFromHref(href) {
+    try {
+      var url = new URL(href, location.href);
+      var edit = url.searchParams.get('edit');
+      if (edit && /^\d+$/.test(edit)) return edit;
+      var id = url.searchParams.get('id');
+      if (id && /^\d+$/.test(id) && /_(edit|view)\.php$/i.test(url.pathname)) return id;
+    } catch (e) {}
+    return '';
+  }
+
+  function saveState(extra) {
+    // Only snapshot real list pages so edit/detail screens do not clobber return targets.
+    if (!isListLikePage()) return;
+    try {
+      var state = {
+        path: pathName(),
+        base: scriptBase(pathName()),
+        search: listSearch(location.search),
+        y: Math.max(0, Math.round(scrollYNow())),
+        row: (extra && extra.row) || '',
+        ts: Date.now()
+      };
+      if (!state.row && extra && extra.href) state.row = rowIdFromHref(extra.href);
+      sessionStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    } catch (e) {}
+  }
+
+  function loadState() {
+    try {
+      var raw = sessionStorage.getItem(STORAGE_KEY);
+      if (!raw) return null;
+      var state = JSON.parse(raw);
+      if (!state || typeof state !== 'object') return null;
+      if (state.ts && Date.now() - Number(state.ts) > 30 * 60 * 1000) return null;
+      return state;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function clearState() {
+    try { sessionStorage.removeItem(STORAGE_KEY); } catch (e) {}
+  }
+
+  function compatibleSearch(saved, current) {
+    var a = readParams(saved || '');
+    var b = readParams(current || '');
+    var keys = Object.keys(NAV_KEYS);
+    for (var i = 0; i < keys.length; i++) {
+      var key = keys[i];
+      if (String(a.get(key) || '') !== String(b.get(key) || '')) return false;
+    }
+    return true;
+  }
+
+  function enrichHref(href) {
+    try {
+      var url = new URL(href, location.href);
+      if (url.origin !== location.origin) return href;
+      if (scriptBase(url.pathname) !== scriptBase(pathName())) return href;
+      var current = readParams(location.search);
+      Object.keys(NAV_KEYS).forEach(function (key) {
+        if (url.searchParams.has(key)) return;
+        if (!current.has(key)) return;
+        var val = String(current.get(key) || '').trim();
+        if (val !== '') url.searchParams.set(key, val);
+      });
+      return url.pathname + (url.search || '') + (url.hash || '');
+    } catch (e) {
+      return href;
+    }
+  }
+
+  function cssEscape(value) {
+    if (window.CSS && typeof CSS.escape === 'function') return CSS.escape(value);
+    return String(value).replace(/[^a-zA-Z0-9_-]/g, '\\$&');
+  }
+
+  function ensureHidden(form, name, value) {
+    if (!form || !name) return;
+    var all = form.querySelectorAll('input[name="' + cssEscape(name) + '"]');
+    var node = null;
+    for (var i = 0; i < all.length; i++) {
+      if (all[i].type === 'hidden') { node = all[i]; break; }
+    }
+    if (node) {
+      if (!node.value) node.value = value;
+      node.setAttribute('data-list-nav', '');
+      return;
+    }
+    node = document.createElement('input');
+    node.type = 'hidden';
+    node.name = name;
+    node.value = value;
+    node.setAttribute('data-list-nav', '');
+    form.appendChild(node);
+  }
+
+  function injectListFields(form) {
+    if (!form || form.method && String(form.method).toLowerCase() === 'get') return;
+    var params = readParams(location.search);
+    Object.keys(NAV_KEYS).forEach(function (key) {
+      if (!params.has(key)) return;
+      var val = String(params.get(key) || '').trim();
+      if (val === '') return;
+      ensureHidden(form, key, val);
+    });
+    var state = loadState();
+    var returnTo = '';
+    if (state && state.base) {
+      returnTo = state.base + (state.search ? ('?' + state.search) : '');
+    } else {
+      returnTo = scriptBase(pathName()) + (listSearch(location.search) ? ('?' + listSearch(location.search)) : '');
+    }
+    if (returnTo) ensureHidden(form, '_list_return', returnTo);
+  }
+
+  function restore() {
+    if (hasEphemeral(location.search)) return;
+    var state = loadState();
+    if (!state) return;
+    var here = pathName();
+    var base = scriptBase(here);
+    if (state.path !== here && state.base !== base) return;
+    var currentList = listSearch(location.search);
+    var samePage = !state.search || compatibleSearch(state.search, currentList);
+
+    var done = false;
+    function apply() {
+      if (done) return;
+      var row = state.row ? document.getElementById('list-row-' + state.row) : null;
+      if (!row && state.row) {
+        row = document.querySelector('[data-list-row="' + cssEscape(String(state.row)) + '"]');
+      }
+      // Prefer the concrete row whenever it is on the rendered page.
+      if (row && row.scrollIntoView) {
+        try {
+          row.scrollIntoView({ block: 'center', behavior: 'auto' });
+        } catch (e1) {
+          row.scrollIntoView(true);
+        }
+        done = true;
+        clearState();
+        return;
+      }
+      if (!samePage) return;
+      if (typeof state.y === 'number' && state.y > 0) {
+        window.scrollTo(0, state.y);
+        done = true;
+        clearState();
+      }
+    }
+
+    apply();
+    window.addEventListener('load', function () {
+      setTimeout(apply, 0);
+      setTimeout(apply, 120);
+    });
+    setTimeout(apply, 0);
+  }
+
+  document.addEventListener('click', function (e) {
+    if (e.defaultPrevented || e.button !== 0) return;
+    var a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
+    if (!a) return;
+    var href = a.getAttribute('href') || '';
+    if (!href || href.charAt(0) === '#' || href.indexOf('javascript:') === 0) return;
+    var row = rowIdFromEl(a) || rowIdFromHref(href);
+    saveState({ row: row, href: href });
+    var enriched = enrichHref(href);
+    if (enriched && enriched !== href && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+      a.setAttribute('href', enriched);
+    }
+  }, true);
+
+  document.addEventListener('submit', function (e) {
+    var form = e.target;
+    if (!form || form.tagName !== 'FORM') return;
+    var row = rowIdFromEl(document.activeElement) || '';
+    if (!row) {
+      var item = form.querySelector('input[name="item_id"], input[name="branch_id"], input[name="id"]');
+      if (item && item.value) row = String(item.value);
+    }
+    saveState({ row: row });
+    injectListFields(form);
+  }, true);
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', restore);
+  } else {
+    restore();
+  }
+})();
+

@@ -52,7 +52,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } else {
             $kindLabel = post('item_kind') === 'service' ? 'Service' : 'Product';
             flash($id ? $kindLabel . ' updated.' : $kindLabel . ' added.');
-            $back = array_merge(['tab' => 'items'], function_exists('desk_branch_keep') ? desk_branch_keep() : []);
+            $back = array_merge(
+                function_exists('list_nav_collect') ? list_nav_collect(array_merge($_GET, $_POST)) : [],
+                function_exists('desk_branch_keep') ? desk_branch_keep() : [],
+                ['tab' => 'items']
+            );
             redirect('stock.php?' . http_build_query($back));
         }
         $tab = 'items';
@@ -63,7 +67,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $error = (string) ($gone['error'] ?? 'Could not delete that product.');
         } else {
             flash('Deleted ' . $gone['name'] . '.');
-            $back = array_merge(['tab' => 'items'], function_exists('desk_branch_keep') ? desk_branch_keep() : []);
+            $back = array_merge(
+                function_exists('list_nav_collect') ? list_nav_collect(array_merge($_GET, $_POST)) : [],
+                function_exists('desk_branch_keep') ? desk_branch_keep() : [],
+                ['tab' => 'items']
+            );
             redirect('stock.php?' . http_build_query($back));
         }
         $tab = 'items';
@@ -85,7 +93,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $read = (int) ($res['read'] ?? 0);
                 $kept = (int) ($res['kept'] ?? ((int) $res['added'] + (int) $res['updated']));
                 flash('Imported ' . $kept . ' of ' . $read . ' rows: ' . $res['added'] . ' new, ' . $res['updated'] . ' updated, ' . $res['skipped'] . ' skipped. Blank prices and quantities saved as 0.');
-                $back = array_merge(['tab' => 'items'], function_exists('desk_branch_keep') ? desk_branch_keep() : []);
+                $back = array_merge(
+                    function_exists('list_nav_collect') ? list_nav_collect(array_merge($_GET, $_POST)) : [],
+                    function_exists('desk_branch_keep') ? desk_branch_keep() : [],
+                    ['tab' => 'items']
+                );
                 redirect('stock.php?' . http_build_query($back));
             }
         }
@@ -103,7 +115,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } else {
             stock_post_count($counted);
             flash('Stock count saved. Quantities now match what you counted.');
-            redirect('stock.php?tab=counts');
+            $back = array_merge(
+                function_exists('list_nav_collect') ? list_nav_collect(array_merge($_GET, $_POST)) : [],
+                function_exists('desk_branch_keep') ? desk_branch_keep() : [],
+                ['tab' => 'counts']
+            );
+            redirect('stock.php?' . http_build_query($back));
         }
     } elseif ($action === 'purchase') {
         $done = stock_post_purchase_from_request();
@@ -130,8 +147,9 @@ $showStockImport = isset($_GET['import']) || ($error !== '' && $postedAction ===
 $stockScope = function_exists('desk_view_branch') ? desk_view_branch() : [];
 $showStockLocation = !empty($stockScope['enabled']) && !empty($stockScope['all']);
 $stockBranchQs = function_exists('desk_branch_keep') ? desk_branch_keep() : [];
-$stockItemsUrl = static function (array $extra = []) use ($stockBranchQs): string {
-    $qs = array_merge(['tab' => 'items'], $stockBranchQs, $extra);
+$stockListKeep = function_exists('list_nav_collect') ? list_nav_collect($_GET) : [];
+$stockItemsUrl = static function (array $extra = []) use ($stockBranchQs, $stockListKeep): string {
+    $qs = array_merge(['tab' => 'items'], $stockListKeep, $stockBranchQs, $extra);
     $hash = '';
     if (isset($qs['#'])) {
         $hash = '#' . ltrim((string) $qs['#'], '#');
@@ -213,7 +231,7 @@ layout_start('Stock', $user);
               $isLow = !$svc && function_exists('stock_qty_is_low')
                 ? stock_qty_is_low((float) $row['qty_on_hand'], (float) $row['reorder_level'])
                 : ((float) $row['qty_on_hand'] <= max(0.0, (float) $row['reorder_level'])); ?>
-            <tr>
+            <tr id="list-row-<?= (int) $row['id'] ?>" data-list-row="<?= (int) $row['id'] ?>">
               <td><?= h($row['name']) ?><?= empty($row['active']) ? ' <span class="pill">Hidden</span>' : '' ?><?= $isLow ? ' <span class="pill">Low</span>' : '' ?></td>
               <?php if ($showStockLocation): ?><td><?= h(stock_item_location_label($row)) ?></td><?php endif; ?>
               <td><?= $svc ? 'Service' : 'Product' ?></td>
@@ -252,7 +270,7 @@ layout_start('Stock', $user);
             <td class="right mono"><?= h(stock_qty_label((float) $row['qty_on_hand'])) ?></td>
             <td class="right mono"><?= h(stock_qty_label((float) $row['reorder_level'])) ?></td>
             <td class="row-actions">
-              <a class="btn ghost sm" href="<?= h(url('stock.php?tab=items&edit=' . (int) $row['id'] . '#stock-add')) ?>"><?= icon('pencil', 14) ?>Edit</a>
+              <a class="btn ghost sm" href="<?= h($stockItemsUrl(['edit' => (string) (int) $row['id'], '#' => 'stock-add'])) ?>"><?= icon('pencil', 14) ?>Edit</a>
               <?php stock_delete_button((int) $row['id']); ?>
             </td>
           </tr>
@@ -268,6 +286,7 @@ layout_start('Stock', $user);
   <div class="card-head"><h2><?= icon($edit ? 'pencil' : 'plus', 16) ?><?= $edit ? (stock_item_is_service($edit) ? 'Edit service' : 'Edit product') : 'Add item' ?></h2></div>
   <form method="post" class="pad-form" data-stock-item-form action="<?= h($stockItemsUrl($edit ? ['edit' => (string) (int) $edit['id'], '#' => 'stock-add'] : ['add' => '1', '#' => 'stock-add'])) ?>">
     <?= csrf_field() ?>
+    <?php if (function_exists('list_nav_fields')) { list_nav_fields(); } ?>
     <input type="hidden" name="action" value="save_item">
     <input type="hidden" name="item_id" value="<?= $edit ? (int) $edit['id'] : 0 ?>">
     <div class="form-grid">
@@ -352,6 +371,7 @@ layout_start('Stock', $user);
     <p><a class="btn ghost" href="<?= h(url('stock.php?template=1')) ?>"><?= icon('download', 16) ?>Download Excel template</a></p>
     <form method="post" enctype="multipart/form-data" action="<?= h($stockItemsUrl(['import' => '1', '#' => 'stock-import'])) ?>">
       <?= csrf_field() ?>
+      <?php if (function_exists('list_nav_fields')) { list_nav_fields(); } ?>
       <input type="hidden" name="action" value="import">
       <label for="file">Upload filled sheet</label>
       <input id="file" name="file" type="file" accept=".xlsx,.csv,.txt" required>
@@ -382,6 +402,7 @@ layout_start('Stock', $user);
     <div class="pad-form"><?php stock_search_bar('stock.php', array_merge(['tab' => 'counts'], function_exists('desk_branch_keep') ? desk_branch_keep() : []), 'Search products'); ?></div>
     <form method="post">
       <?= csrf_field() ?>
+      <?php if (function_exists('list_nav_fields')) { list_nav_fields(); } ?>
       <input type="hidden" name="action" value="count">
       <p class="lede" style="padding:0 18px 8px">Walk the shelf at <?= h(function_exists('company_branch_label') ? company_branch_label(stock_write_branch_id()) : 'this location') ?>. Type what you see on this page. Saving sets those products to the counted number for this branch only.</p>
       <div class="table-scroll">
