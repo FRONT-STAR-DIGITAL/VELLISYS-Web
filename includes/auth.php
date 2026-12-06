@@ -180,6 +180,7 @@ function desk_feature_catalog(): array
         'delete_documents' => 'Deleting documents',
         'delete_stock' => 'Deleting products',
         'backdate_documents' => 'Creating backdated documents',
+        'sms' => 'Send SMS',
     ];
 }
 
@@ -188,7 +189,8 @@ function desk_feature_defaults(string $access): array
     if ($access === 'sales') {
         return ['sale', 'stock', 'purchases', 'quotation', 'invoice', 'receipt', 'clients', 'debtors', 'email'];
     }
-    return array_keys(desk_feature_catalog());
+    // SMS is opt-in for staff; company admins always have it via is_desk_admin.
+    return array_values(array_diff(array_keys(desk_feature_catalog()), ['sms']));
 }
 
 function parse_user_features(mixed $raw, string $access = 'books'): array
@@ -211,7 +213,8 @@ function parse_user_features(mixed $raw, string $access = 'books'): array
     }
     $out = array_values(array_unique($out));
     if ($access !== 'sales' && in_array('stock', $out, true) && !in_array('delete_stock', $out, true)) {
-        $legacy = array_values(array_diff($allowed, ['delete_stock']));
+        // Ignore later opt-in keys (e.g. sms) when detecting “had every legacy feature”.
+        $legacy = array_values(array_diff($allowed, ['delete_stock', 'sms']));
         if (array_diff($legacy, $out) === []) {
             $out[] = 'delete_stock';
         }
@@ -278,6 +281,11 @@ function user_can_delete_stock(?array $user = null): bool
 function user_can_backdate_documents(?array $user = null): bool
 {
     return is_desk_admin($user) || user_can_feature('backdate_documents', $user);
+}
+
+function user_can_send_sms(?array $user = null): bool
+{
+    return is_desk_admin($user) || user_can_feature('sms', $user);
 }
 
 function login_fail_reason(?string $set = null): string
@@ -416,6 +424,13 @@ function user_can_open(string $script, string $kind = ''): bool
     }
     if ($script === 'desk_mail.php') {
         return user_can_feature('email');
+    }
+    if (in_array($script, ['company_sms.php', 'company_sms_buy.php'], true)) {
+        // Buy stays company-admin only (they already returned true above).
+        if ($script === 'company_sms_buy.php') {
+            return false;
+        }
+        return user_can_feature('sms');
     }
     return true;
 }

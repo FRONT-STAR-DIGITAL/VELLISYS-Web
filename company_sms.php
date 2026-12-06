@@ -2,6 +2,10 @@
 declare(strict_types=1);
 require __DIR__ . '/includes/bootstrap.php';
 $user = require_member();
+if (!user_can_send_sms($user)) {
+    flash('Your login cannot send SMS. Ask a company admin to grant Send SMS.', 'err');
+    redirect('dashboard.php');
+}
 
 $company = current_company();
 $cid = current_company_id();
@@ -121,8 +125,8 @@ if ($hubMode) {
   <?php if (!$log): ?>
     <p class="hint" style="padding:0 22px 22px;margin:0">No desk SMS sent yet. Remind from a client or open invoice, or compose above.</p>
   <?php else: ?>
-    <div class="table-wrap" style="padding:0 0 8px">
-      <table class="data">
+    <div class="table-scroll" style="padding:0 0 8px">
+      <table class="grid">
         <thead>
           <tr>
             <th>When</th>

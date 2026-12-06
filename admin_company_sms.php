@@ -84,8 +84,8 @@ layout_start('Company SMS', $user);
   <?php if (!$pending): ?>
     <p class="hint" style="padding:0 22px 22px;margin:0">No pending mobile-money SMS orders. Desks that choose <?= h($mmPhone) ?> appear here for confirm → credit.</p>
   <?php else: ?>
-    <div class="table-wrap" style="padding:0 0 12px">
-      <table class="data">
+    <div class="table-scroll" style="padding:0 0 12px">
+      <table class="grid">
         <thead>
           <tr>
             <th>When</th>
@@ -132,8 +132,8 @@ layout_start('Company SMS', $user);
 
 <section class="card form-wide" id="companies">
   <div class="card-head"><h2><?= icon('building', 16) ?>All companies</h2></div>
-  <div class="table-wrap" style="padding:0 0 12px">
-    <table class="data">
+  <div class="table-scroll" style="padding:0 0 12px">
+    <table class="grid">
       <thead>
         <tr>
           <th>Company</th>

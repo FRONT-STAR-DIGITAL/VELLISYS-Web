@@ -274,8 +274,8 @@ layout_admin_start('SMS', $user);
   <?php if (!$recent): ?>
     <p class="empty" style="padding:0 22px 22px">No SMS logged yet. Cron, payments, tests, and custom sends appear here.</p>
   <?php else: ?>
-  <div class="table-wrap">
-    <table class="data">
+  <div class="table-scroll">
+    <table class="grid">
       <thead>
         <tr>
           <th>When</th>

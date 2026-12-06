@@ -111,7 +111,7 @@ layout_start('Debtors', $user);
   <div class="card stat"><?= icon('invoice', 20) ?><span>Open items</span><strong><?= count($rows) ?></strong></div>
   <div class="card stat"><?= icon('bank', 20) ?><span>Amount owed</span><strong><?= h(ugx($total)) ?></strong></div>
   <div class="card stat"><?= icon('alert', 20) ?><span>Overdue</span><strong><?= h(ugx($overdue)) ?></strong></div>
-  <div class="card stat"><?= icon('send', 20) ?><span>Action</span><strong><?= function_exists('company_sms_enabled') && company_sms_enabled() ? 'Receipt or SMS' : 'Receipt or WhatsApp' ?></strong></div>
+  <div class="card stat"><?= icon('send', 20) ?><span>Action</span><strong><?= function_exists('company_sms_enabled') && company_sms_enabled() && (!function_exists('user_can_send_sms') || user_can_send_sms()) ? 'Receipt or SMS' : 'Receipt or WhatsApp' ?></strong></div>
 </div>
 
 <div class="card">

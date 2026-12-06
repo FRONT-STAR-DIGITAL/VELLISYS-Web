@@ -4239,7 +4239,9 @@ function document_remind_href(array $doc): string
         return '';
     }
     // Prefer company SMS when enabled (replaces the removed Sending Mailbox path).
-    if (function_exists('company_sms_enabled') && company_sms_enabled()) {
+    $canSms = function_exists('company_sms_enabled') && company_sms_enabled()
+        && (!function_exists('user_can_send_sms') || user_can_send_sms());
+    if ($canSms) {
         $kind = 'payment';
         $dueDate = trim((string) ($doc['due_date'] ?? ''));
         if ($dueDate !== '' && $dueDate < date('Y-m-d')) {
@@ -4257,7 +4259,8 @@ function render_remind_button(array $doc, bool $labeled = true): void
         return;
     }
     $cls = $labeled ? 'btn ghost sm' : 'btn ghost sm icon-only';
-    $smsOn = function_exists('company_sms_enabled') && company_sms_enabled();
+    $smsOn = function_exists('company_sms_enabled') && company_sms_enabled()
+        && (!function_exists('user_can_send_sms') || user_can_send_sms());
     if ($smsOn) {
         $credits = function_exists('company_sms_credits') ? company_sms_credits() : 0;
         $title = $credits > 0 ? ('Send SMS (' . $credits . ' left)') : 'Send SMS (no credits left)';

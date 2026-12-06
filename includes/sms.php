@@ -1076,6 +1076,9 @@ function render_company_sms_button(?array $doc = null, ?array $party = null, boo
     if (!company_sms_enabled()) {
         return;
     }
+    if (function_exists('user_can_send_sms') && !user_can_send_sms()) {
+        return;
+    }
     $docId = (int) ($doc['id'] ?? 0);
     $partyId = (int) ($party['id'] ?? ($doc['party_id'] ?? 0));
     if ($docId < 1 && $partyId < 1) {
