@@ -426,6 +426,9 @@ layout_start('Settings', $user);
       $isTestingDesk = $financeCo && function_exists('company_is_testing') && company_is_testing($financeCo);
       $expiresOn = $financeCo ? company_expires_on($financeCo) : null;
       $timeLeft = $financeCo ? company_remaining_phrase($financeCo) : 'No paid term set';
+      $timeUsed = $financeCo
+          ? (function_exists('company_used_phrase') ? company_used_phrase($financeCo) : 'Not started')
+          : 'Not started';
       $expiryWhen = $financeCo ? company_expiry_date_label($financeCo) : 'Expiry not set';
       $expiryState = $financeCo ? company_expiry_state($financeCo) : 'none';
       $paidFrom = trim((string) ($financeCo['paid_from'] ?? ''));
@@ -503,6 +506,10 @@ layout_start('Settings', $user);
           <div>
             <span>Expires</span>
             <strong class="finance-exp-<?= h($expiryState) ?>"><?= h($expiresOn ? format_date($expiresOn) : 'Not set') ?></strong>
+          </div>
+          <div>
+            <span>Time used</span>
+            <strong><?= h($timeUsed) ?></strong>
           </div>
           <div>
             <span>Time left</span>

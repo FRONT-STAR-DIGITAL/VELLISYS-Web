@@ -5474,6 +5474,39 @@ function company_remaining_phrase(array $company): string
     return $diff->invert ? ('Expired ' . $span . ' ago') : ($span . ' left');
 }
 
+/**
+ * Elapsed portion of the current paid term: paid_from → today (capped at expires).
+ * Same human span style as Time left / Activated time ("2 months, 10 days").
+ */
+function company_used_phrase(array $company): string
+{
+    $from = trim((string) ($company['paid_from'] ?? ''));
+    $from = $from !== '' ? substr($from, 0, 10) : '';
+    if ($from === '' || !DateTime::createFromFormat('Y-m-d', $from)) {
+        return 'Not started';
+    }
+    $start = DateTime::createFromFormat('Y-m-d', $from);
+    $start->setTime(0, 0, 0);
+    $today = new DateTime('today');
+    if ($today < $start) {
+        return '0 days';
+    }
+    $end = clone $today;
+    $expires = company_expires_on($company);
+    if ($expires) {
+        $expDt = DateTime::createFromFormat('Y-m-d', substr($expires, 0, 10));
+        if ($expDt) {
+            $expDt->setTime(0, 0, 0);
+            if ($expDt < $today) {
+                // Term already ended: used = full activated span, not post-expiry drift.
+                $end = $expDt;
+            }
+        }
+    }
+    $span = format_date_span_parts($from, $end->format('Y-m-d'));
+    return $span !== '' ? $span : '0 days';
+}
+
 function company_expiry_date_label(array $company): string
 {
     $expires = company_expires_on($company);
