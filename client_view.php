@@ -62,6 +62,10 @@ layout_start($party['name'], $user);
     <dl class="party-brief">
       <div><dt>Kind</dt><dd><?= h($party['kind']) ?></dd></div>
       <div><dt>Status</dt><dd><span class="pill<?= party_status($party) === 'inactive' ? ' warn' : '' ?>"><?= h(party_status_label($party)) ?></span></dd></div>
+      <?php if (function_exists('company_wholesale_enabled') && company_wholesale_enabled()):
+          $plView = function_exists('party_price_list') ? party_price_list($party) : 'retail'; ?>
+        <div><dt>Price list</dt><dd><?= $plView === 'wholesale' ? 'Wholesale' : 'Retail' ?></dd></div>
+      <?php endif; ?>
       <?php if (!empty($party['contact_person'])): ?><div><dt>Attn</dt><dd><?= h($party['contact_person']) ?></dd></div><?php endif; ?>
       <?php if ($party['email']): ?><div><dt>Email</dt><dd><a href="mailto:<?= h($party['email']) ?>"><?= h($party['email']) ?></a></dd></div><?php endif; ?>
       <?php if (trim((string) $party['phone']) !== ''): ?><div><dt>Phone</dt><dd><a href="<?= h(phone_tel_href((string) $party['phone'])) ?>"><?= h($party['phone']) ?></a></dd></div><?php endif; ?>

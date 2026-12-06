@@ -25,6 +25,25 @@ function company_till_day_enabled(?array $company = null): bool
     return (int) ($company['till_day_enabled'] ?? 0) === 1;
 }
 
+/** Unit sell price for a stock row given a party (wholesale when module + party list say so). */
+function stock_item_sell_unit(array $item, ?array $party = null): float
+{
+    $retail = round((float) ($item['sell_price'] ?? 0), 2);
+    if (!function_exists('company_wholesale_enabled') || !company_wholesale_enabled()) {
+        return $retail;
+    }
+    $list = function_exists('party_price_list') ? party_price_list($party) : 'retail';
+    if ($list !== 'wholesale') {
+        return $retail;
+    }
+    if (!array_key_exists('wholesale_price', $item) || $item['wholesale_price'] === null || $item['wholesale_price'] === '') {
+        return $retail;
+    }
+    $wholesale = round((float) $item['wholesale_price'], 2);
+    // 0 / empty wholesale means "use retail for this item".
+    return $wholesale > 0.0001 ? $wholesale : $retail;
+}
+
 function require_stock(): array
 {
     $user = require_member();
@@ -687,6 +706,13 @@ function stock_save_item(array $fields, ?int $id = null): array
     $isService = !empty($fields['is_service']);
     $buy = $isService ? 0.0 : round((float) ($fields['buy_price'] ?? 0), 2);
     $sell = round((float) ($fields['sell_price'] ?? 0), 2);
+    $wholesaleOn = function_exists('company_wholesale_enabled') && company_wholesale_enabled()
+        && function_exists('db_has_column') && db_has_column(db(), 'stock_items', 'wholesale_price');
+    $wholesale = 0.0;
+    if ($wholesaleOn) {
+        $wholesaleRaw = trim((string) ($fields['wholesale_price'] ?? ''));
+        $wholesale = $wholesaleRaw === '' ? 0.0 : max(0.0, round((float) $wholesaleRaw, 2));
+    }
     $reorder = $isService ? 0.0 : round((float) ($fields['reorder_level'] ?? 0), 2);
     $taxed = empty($fields['taxed']) ? 0 : 1;
     $active = isset($fields['active']) && (int) $fields['active'] === 0 ? 0 : 1;
@@ -738,11 +764,19 @@ function stock_save_item(array $fields, ?int $id = null): array
             if ($isService && !stock_item_is_service($row) && (float) ($row['qty_on_hand'] ?? 0) != 0.0) {
                 stock_move($id, 'adjust', -(float) $row['qty_on_hand'], 0, null, 'Converted to service');
             }
-            db_exec(
-                'UPDATE stock_items SET sku=?, name=?, description=?, unit=?, buy_price=?, sell_price=?, reorder_level=?, taxed=?, active=?, is_service=? WHERE id=? AND company_id=?',
-                'ssssdddiiiii',
-                [$sku, $name, $desc, $unit, $buy, $sell, $reorder, $taxed, $active, $svc, $id, $cid]
-            );
+            if ($wholesaleOn) {
+                db_exec(
+                    'UPDATE stock_items SET sku=?, name=?, description=?, unit=?, buy_price=?, sell_price=?, wholesale_price=?, reorder_level=?, taxed=?, active=?, is_service=? WHERE id=? AND company_id=?',
+                    'ssssddddiiiii',
+                    [$sku, $name, $desc, $unit, $buy, $sell, $wholesale, $reorder, $taxed, $active, $svc, $id, $cid]
+                );
+            } else {
+                db_exec(
+                    'UPDATE stock_items SET sku=?, name=?, description=?, unit=?, buy_price=?, sell_price=?, reorder_level=?, taxed=?, active=?, is_service=? WHERE id=? AND company_id=?',
+                    'ssssdddiiiii',
+                    [$sku, $name, $desc, $unit, $buy, $sell, $reorder, $taxed, $active, $svc, $id, $cid]
+                );
+            }
             try {
                 stock_catalog_cache_bust($home);
             } catch (Throwable $e) {
@@ -753,10 +787,24 @@ function stock_save_item(array $fields, ?int $id = null): array
         $qty = $isService ? 0.0 : round((float) ($fields['qty_on_hand'] ?? 0), 2);
         // Always stamp branch_id when the column exists so new rows land on this location.
         if ($branchCol) {
+            if ($wholesaleOn) {
+                $newId = db_exec(
+                    'INSERT INTO stock_items (company_id, branch_id, sku, name, description, unit, buy_price, sell_price, wholesale_price, reorder_level, qty_on_hand, taxed, active, is_service) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+                    'iissssdddddiii',
+                    [$cid, $home, $sku, $name, $desc, $unit, $buy, $sell, $wholesale, $reorder, 0, $taxed, $active, $svc]
+                );
+            } else {
+                $newId = db_exec(
+                    'INSERT INTO stock_items (company_id, branch_id, sku, name, description, unit, buy_price, sell_price, reorder_level, qty_on_hand, taxed, active, is_service) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
+                    'iissssddddiii',
+                    [$cid, $home, $sku, $name, $desc, $unit, $buy, $sell, $reorder, 0, $taxed, $active, $svc]
+                );
+            }
+        } elseif ($wholesaleOn) {
             $newId = db_exec(
-                'INSERT INTO stock_items (company_id, branch_id, sku, name, description, unit, buy_price, sell_price, reorder_level, qty_on_hand, taxed, active, is_service) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
-                'iissssddddiii',
-                [$cid, $home, $sku, $name, $desc, $unit, $buy, $sell, $reorder, 0, $taxed, $active, $svc]
+                'INSERT INTO stock_items (company_id, sku, name, description, unit, buy_price, sell_price, wholesale_price, reorder_level, qty_on_hand, taxed, active, is_service) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
+                'issssdddddiii',
+                [$cid, $sku, $name, $desc, $unit, $buy, $sell, $wholesale, $reorder, 0, $taxed, $active, $svc]
             );
         } else {
             $newId = db_exec(
@@ -1473,7 +1521,7 @@ function stock_catalog_payload(): array
             if ($key !== '') {
                 $seen[$key] = true;
             }
-            $out[] = [
+            $entry = [
                 'id' => (int) $row['id'],
                 'sku' => (string) $row['sku'],
                 'name' => (string) $row['name'],
@@ -1485,6 +1533,12 @@ function stock_catalog_payload(): array
                 'taxed' => (int) $row['taxed'] === 1,
                 'service' => stock_item_is_service($row),
             ];
+            if (function_exists('company_wholesale_enabled') && company_wholesale_enabled()
+                && array_key_exists('wholesale_price', $row)) {
+                $wp = round((float) ($row['wholesale_price'] ?? 0), 2);
+                $entry['wholesale'] = $wp > 0.0001 ? $wp : null;
+            }
+            $out[] = $entry;
         }
         return $out;
     };

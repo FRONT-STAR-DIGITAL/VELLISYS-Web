@@ -47,6 +47,11 @@ function company_module_catalog(): array
             'blurb' => 'Stock list, Sale till and Purchases / restock.',
             'group' => 'ops',
         ],
+        'wholesale' => [
+            'label' => 'Wholesale prices',
+            'blurb' => 'Second sell price on stock and a wholesale price list on customers. Super admin only - stays off until ticked.',
+            'group' => 'ops',
+        ],
         'till_day' => [
             'label' => 'Open / close day',
             'blurb' => 'Till float on Sale. Only applies when Stock & till is on.',
@@ -104,7 +109,17 @@ function company_is_self_onboarded(?array $company = null): bool
  */
 function company_modules_all(): array
 {
-    return array_values(array_diff(company_module_keys(), ['till_day']));
+    // Never auto-attach till day or wholesale - super admin opts those on per desk.
+    return array_values(array_diff(company_module_keys(), ['till_day', 'wholesale']));
+}
+
+/** Wholesale price lists - only when super admin ticked the module on this desk (needs Stock). */
+function company_wholesale_enabled(?array $company = null): bool
+{
+    if (!function_exists('company_has_module') || !company_has_module('wholesale', $company)) {
+        return false;
+    }
+    return company_has_module('stock', $company);
 }
 
 /**
@@ -143,6 +158,7 @@ function company_modules_infer(?array $company = null): array
         if ((int) ($company['till_day_enabled'] ?? 0) === 1) {
             $out[] = 'till_day';
         }
+        // wholesale is never inferred - only when stored in company_modules.
     }
     if ((int) ($company['planner_enabled'] ?? 0) === 1) {
         $out[] = 'planner';
@@ -194,9 +210,9 @@ function company_modules(?array $company = null): array
     }
     $stored = parse_company_modules($company['company_modules'] ?? null);
     if ($stored !== []) {
-        // till_day only makes sense with stock
-        if (in_array('till_day', $stored, true) && !in_array('stock', $stored, true)) {
-            $stored = array_values(array_diff($stored, ['till_day']));
+        // till_day / wholesale only make sense with stock
+        if (!in_array('stock', $stored, true)) {
+            $stored = array_values(array_diff($stored, ['till_day', 'wholesale']));
         }
         return $stored;
     }
@@ -261,6 +277,9 @@ function company_modules_flag_payload(array $modules, string $plan = 'sme', ?arr
     $modules = parse_company_modules($modules);
     if (in_array('till_day', $modules, true) && !in_array('stock', $modules, true)) {
         $modules = array_values(array_diff($modules, ['till_day']));
+    }
+    if (in_array('wholesale', $modules, true) && !in_array('stock', $modules, true)) {
+        $modules = array_values(array_diff($modules, ['wholesale']));
     }
     $prevKinds = [];
     if ($previous && function_exists('parse_enabled_kinds')) {
@@ -388,6 +407,10 @@ function render_company_modules_fields(?array $company = null, string $name = 'c
     if ($selected === []) {
         $selected = company_modules($company);
     }
+    // Wholesale is never inferred - only show checked when explicitly stored.
+    if (!in_array('wholesale', parse_company_modules($company['company_modules'] ?? null), true)) {
+        $selected = array_values(array_diff($selected, ['wholesale']));
+    }
     $catalog = company_module_catalog();
     $groups = [
         'books' => 'Documents',
@@ -399,9 +422,9 @@ function render_company_modules_fields(?array $company = null, string $name = 'c
     <div class="company-modules" data-company-modules style="margin-top:16px">
       <h3 style="margin:0 0 6px;font-size:1rem">Desk modules</h3>
       <?php if ($testing): ?>
-        <p class="hint" style="margin:0 0 12px">This desk is in <strong>testing</strong>. Tick only the features they should try - you can add or remove modules anytime. Open / close day stays off unless you turn it on.</p>
+        <p class="hint" style="margin:0 0 12px">This desk is in <strong>testing</strong>. Tick only the features they should try - you can add or remove modules anytime. Open / close day and Wholesale stay off unless you turn them on.</p>
       <?php else: ?>
-        <p class="hint" style="margin:0 0 12px">Detach what this client will not use. Core desk (home, clients, expenses, email, reports, settings) always stays. Existing live desks keep their current setup until you change ticks here.</p>
+        <p class="hint" style="margin:0 0 12px">Detach what this client will not use. Core desk (home, clients, expenses, email, reports, settings) always stays. Existing live desks keep their current setup until you change ticks here. Wholesale stays off until you tick it.</p>
       <?php endif; ?>
       <?php foreach ($groups as $groupKey => $groupLabel): ?>
         <p class="hint" style="margin:12px 0 6px;font-weight:700"><?= h($groupLabel) ?></p>

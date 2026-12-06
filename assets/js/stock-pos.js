@@ -3,15 +3,21 @@
   if (!form) return;
   var prefix = form.getAttribute('data-pos-prefix') || 's';
   var mode = form.getAttribute('data-pos-mode') || 'sale';
+  var wholesaleOn = form.getAttribute('data-pos-wholesale') === '1';
   var cat = [];
   var tax = { rate: 0 };
+  var customers = [];
   var catEl = document.getElementById('pos-catalog');
   var taxEl = document.getElementById('pos-tax');
+  var custEl = document.getElementById('pos-customers');
   try { if (catEl) cat = JSON.parse(catEl.textContent || '[]'); } catch (e) {}
   try { if (taxEl) tax = JSON.parse(taxEl.textContent || '{}'); } catch (e2) {}
+  try { if (custEl) customers = JSON.parse(custEl.textContent || '[]'); } catch (e3) {}
   var q = form.querySelector('[data-pos-q]');
   var box = form.querySelector('[data-pos-suggest]');
   var body = form.querySelector('[data-pos-body]');
+  var customerInp = form.querySelector('[data-pos-customer]');
+  var partyIdInp = form.querySelector('[data-pos-party-id]');
   var n = 0;
   function currency() { return String(form.getAttribute('data-pos-currency') || '').toUpperCase(); }
   function num(v) {
@@ -26,6 +32,56 @@
   }
   function lines() { return Array.prototype.slice.call(body.querySelectorAll('tr[data-pos-line]')); }
   function esc(s) { return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'); }
+  function priceList() {
+    if (!wholesaleOn || mode === 'buy') return 'retail';
+    return form.getAttribute('data-pos-price-list') === 'wholesale' ? 'wholesale' : 'retail';
+  }
+  function unitPrice(p) {
+    if (mode === 'buy') return p.buy || p.sell || 0;
+    if (priceList() === 'wholesale' && p.wholesale != null && Number(p.wholesale) > 0.0001) {
+      return p.wholesale;
+    }
+    return p.sell || 0;
+  }
+  function matchCustomer(name) {
+    var s = String(name || '').trim().toLowerCase();
+    if (!s) return null;
+    for (var i = 0; i < customers.length; i++) {
+      if (String(customers[i].name || '').toLowerCase() === s) return customers[i];
+    }
+    return null;
+  }
+  function syncCustomer() {
+    if (!customerInp) return;
+    var row = matchCustomer(customerInp.value);
+    if (partyIdInp) partyIdInp.value = row ? String(row.id) : '';
+    if (!wholesaleOn || mode === 'buy') return;
+    var list = row && row.price_list === 'wholesale' ? 'wholesale' : 'retail';
+    var prev = priceList();
+    form.setAttribute('data-pos-price-list', list);
+    if (list === prev) return;
+    // Reprice lines that still match the previous list's catalog unit (staff overrides stay).
+    lines().forEach(function (tr) {
+      var sid = tr.querySelector('[data-sid]');
+      var rate = tr.querySelector('[data-line-rate]');
+      if (!sid || !rate || !sid.value) return;
+      var p = cat.find(function (x) { return String(x.id) === String(sid.value); });
+      if (!p) return;
+      var oldList = prev;
+      var oldPrice = oldList === 'wholesale' && p.wholesale != null && Number(p.wholesale) > 0.0001
+        ? Number(p.wholesale)
+        : Number(p.sell || 0);
+      var cur = num(rate.value);
+      if (Math.abs(cur - oldPrice) > 0.009) return;
+      var next = unitPrice(p);
+      var shown = String(next);
+      if (typeof formatMoneyCommas === 'function') {
+        shown = formatMoneyCommas(String(next), true) || shown;
+      }
+      rate.value = shown;
+    });
+    totals();
+  }
   function totals() {
     var sub = 0, taxedNet = 0;
     lines().forEach(function (row) {
@@ -73,7 +129,7 @@
       }
     }
     var i = n++;
-    var price = mode === 'buy' ? (p.buy || p.sell || 0) : (p.sell || 0);
+    var price = unitPrice(p);
     var priceShown = String(price);
     if (typeof formatMoneyCommas === 'function') {
       priceShown = formatMoneyCommas(String(price), true) || priceShown;
@@ -98,7 +154,7 @@
   function show(list, typed) {
     if (!box) return;
     var html = list.map(function (p) {
-      return '<button type="button" class="pos-opt" data-id="' + p.id + '"><strong>' + esc(p.name) + '</strong><span>' + esc(p.sku || '') + ' · ' + (p.service ? 'Service · ' : (p.qty != null ? p.qty + ' · ' : '')) + money(mode === 'buy' ? p.buy : p.sell) + '</span></button>';
+      return '<button type="button" class="pos-opt" data-id="' + p.id + '"><strong>' + esc(p.name) + '</strong><span>' + esc(p.sku || '') + ' · ' + (p.service ? 'Service · ' : (p.qty != null ? p.qty + ' · ' : '')) + money(unitPrice(p)) + '</span></button>';
     }).join('');
     if (mode === 'buy' && typed) {
       var exact = list.some(function (p) { return String(p.name).toLowerCase() === typed.toLowerCase(); });
@@ -149,6 +205,12 @@
       if (q) q.focus();
     });
   }
+  if (customerInp) {
+    customerInp.addEventListener('change', syncCustomer);
+    customerInp.addEventListener('blur', syncCustomer);
+    customerInp.addEventListener('input', syncCustomer);
+    syncCustomer();
+  }
   form.addEventListener('click', function (e) {
     var rm = e.target.closest('[data-pos-remove]');
     if (!rm) return;
@@ -179,6 +241,7 @@
   });
   form.addEventListener('submit', function (e) {
     if (e.submitter) setDoPrint(e.submitter);
+    syncCustomer();
     if (!lines().length) {
       e.preventDefault();
       alert('Add a product first.');

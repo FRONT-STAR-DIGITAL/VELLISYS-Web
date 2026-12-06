@@ -1888,6 +1888,22 @@ function party_normalize_status(string $status): string
     return array_key_exists($status, party_statuses()) ? $status : 'active';
 }
 
+/** retail|wholesale - wholesale only meaningful when company_wholesale_enabled(). */
+function party_price_list(?array $party): string
+{
+    if (!$party) {
+        return 'retail';
+    }
+    $list = strtolower(trim((string) ($party['price_list'] ?? 'retail')));
+    return $list === 'wholesale' ? 'wholesale' : 'retail';
+}
+
+function party_normalize_price_list(string $list): string
+{
+    $list = strtolower(trim($list));
+    return $list === 'wholesale' ? 'wholesale' : 'retail';
+}
+
 function party_document_count(int $partyId): int
 {
     $row = db_one(

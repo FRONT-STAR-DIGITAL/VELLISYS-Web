@@ -56,7 +56,25 @@ function db_has_column(mysqli $db, string $table, string $column, bool $refresh 
 /** Bump when folio_ensure_* / migrate paths change so one request re-runs schema ensures after deploy. */
 function folio_schema_stamp(): string
 {
-    return '90';
+    return '91';
+}
+
+/** Wholesale price list: stock.wholesale_price + parties.price_list (module-gated). */
+function folio_ensure_wholesale_prices(mysqli $db): void
+{
+    static $ready = false;
+    if ($ready) {
+        return;
+    }
+    $ready = true;
+    if (!db_has_column($db, 'stock_items', 'wholesale_price')) {
+        @$db->query('ALTER TABLE stock_items ADD COLUMN wholesale_price DECIMAL(14,2) NULL');
+        db_has_column($db, 'stock_items', 'wholesale_price', true);
+    }
+    if (!db_has_column($db, 'parties', 'price_list')) {
+        @$db->query("ALTER TABLE parties ADD COLUMN price_list VARCHAR(20) NOT NULL DEFAULT 'retail'");
+        db_has_column($db, 'parties', 'price_list', true);
+    }
 }
 
 /** Per-company SMS credits on the shared EgoSMS pool (manual desk send only). */
@@ -1975,6 +1993,7 @@ function folio_migrate(mysqli $db): void
     folio_ensure_platform_alert_company($db);
     folio_ensure_company_sms_credits($db);
     // company_sms_orders lives inside folio_ensure_company_sms_credits (stamp 90).
+    folio_ensure_wholesale_prices($db);
 
     $tables = $db->query("SHOW TABLES LIKE 'users'");
     if (!$tables || $tables->num_rows === 0) {

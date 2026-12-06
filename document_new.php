@@ -289,8 +289,9 @@ if ($toParty && party_status($toParty) !== 'active') {
     }
 }
 $partyBook = [];
+$wholesaleOn = function_exists('company_wholesale_enabled') && company_wholesale_enabled();
 foreach ($parties as $p) {
-    $partyBook[(int) $p['id']] = [
+    $entry = [
         'name' => (string) ($p['name'] ?? ''),
         'contact' => (string) ($p['contact_person'] ?? ''),
         'tin' => (string) ($p['tin'] ?? ''),
@@ -303,6 +304,12 @@ foreach ($parties as $p) {
         'entity' => function_exists('party_entity') ? party_entity($p) : 'person',
         'extras' => function_exists('party_profile') ? party_profile($p) : [],
     ];
+    if ($wholesaleOn) {
+        $entry['price_list'] = function_exists('party_price_list')
+            ? party_price_list($p)
+            : 'retail';
+    }
+    $partyBook[(int) $p['id']] = $entry;
 }
 
 layout_start($heading, $user, ['kind' => $kind]);

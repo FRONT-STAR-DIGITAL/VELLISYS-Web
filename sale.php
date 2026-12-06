@@ -73,15 +73,33 @@ $saleDateDefault = function_exists('desk_money_date')
     : today();
 $canSaleBackdate = !$tillDay && function_exists('user_can_backdate_documents') && user_can_backdate_documents();
 $catalog = stock_catalog_payload();
+$wholesaleOn = function_exists('company_wholesale_enabled') && company_wholesale_enabled();
 $custHome = function_exists('party_write_branch_id') ? party_write_branch_id() : 0;
 [$custSql, $custTypes, $custArgs] = function_exists('party_branch_where')
     ? party_branch_where('', $custHome, true)
     : ['', '', []];
+$custCols = $wholesaleOn
+    && function_exists('db_has_column') && db_has_column(db(), 'parties', 'price_list')
+    ? 'id, name, price_list'
+    : 'id, name';
 $customers = db_all(
-    "SELECT id, name FROM parties WHERE company_id = ? AND kind = 'customer' AND (status IS NULL OR status = 'active')" . $custSql . ' ORDER BY name LIMIT 250',
+    "SELECT {$custCols} FROM parties WHERE company_id = ? AND kind IN ('customer','both') AND (status IS NULL OR status = 'active')" . $custSql . ' ORDER BY name LIMIT 250',
     'i' . $custTypes,
     array_merge([current_company_id()], $custArgs)
 );
+$customerBook = [];
+foreach ($customers as $c) {
+    $entry = [
+        'id' => (int) $c['id'],
+        'name' => (string) $c['name'],
+    ];
+    if ($wholesaleOn) {
+        $entry['price_list'] = function_exists('party_price_list')
+            ? party_price_list($c)
+            : 'retail';
+    }
+    $customerBook[] = $entry;
+}
 $taxName = company_tax_name();
 $period = period_range();
 $saleFrom = $period['from'] !== '' ? $period['from'] : null;
@@ -122,14 +140,15 @@ layout_start('Sale', $user);
   <p class="flash flash-err">Open the day above before recording till sales.</p>
 <?php endif; ?>
 
-<form method="post" class="card pos-sale" data-pos-till data-pos-prefix="s" data-pos-mode="sale" data-pos-currency="<?= h(default_currency()) ?>">
+<form method="post" class="card pos-sale" data-pos-till data-pos-prefix="s" data-pos-mode="sale" data-pos-currency="<?= h(default_currency()) ?>"<?= $wholesaleOn ? ' data-pos-wholesale="1"' : '' ?> data-pos-price-list="retail">
   <?= csrf_field() ?>
   <input type="hidden" name="do_print" value="0" data-pos-do-print>
+  <input type="hidden" name="party_id" value="" data-pos-party-id>
   <div class="pad-form">
     <div class="form-grid">
       <div>
         <label for="customer">Customer</label>
-        <input id="customer" name="customer" list="customer-list" value="Walk-in" autocomplete="off" <?= $dayOpen ? '' : 'disabled' ?>>
+        <input id="customer" name="customer" list="customer-list" value="Walk-in" autocomplete="off" <?= $dayOpen ? '' : 'disabled' ?> data-pos-customer>
         <datalist id="customer-list">
           <?php foreach ($customers as $c): ?>
             <option value="<?= h($c['name']) ?>"></option>
@@ -208,6 +227,7 @@ layout_start('Sale', $user);
 <span hidden data-pos-x><?= icon('x', 14) ?></span>
 <script type="application/json" id="pos-catalog"><?= json_encode($catalog, JSON_UNESCAPED_UNICODE) ?></script>
 <script type="application/json" id="pos-tax"><?= json_encode(['rate' => company_tax_rate(), 'name' => $taxName, 'default' => company_tax_default()]) ?></script>
+<script type="application/json" id="pos-customers"><?= json_encode($customerBook, JSON_UNESCAPED_UNICODE) ?></script>
 
 <div class="card" style="margin-top:16px">
   <div class="card-head">

@@ -41,6 +41,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             'unit' => post('unit') ?: 'pc',
             'buy_price' => money_parse(post('buy_price')),
             'sell_price' => money_parse(post('sell_price')),
+            'wholesale_price' => post('wholesale_price'),
             'reorder_level' => money_parse(post('reorder_level')),
             'qty_on_hand' => money_parse(post('qty_on_hand')),
             'is_service' => post('item_kind') === 'service' ? 1 : 0,
@@ -222,7 +223,7 @@ layout_start('Stock', $user);
       <table class="grid"<?= (int) $page['from'] > 1 ? ' style="counter-reset: grid-row ' . ((int) $page['from'] - 1) . '"' : '' ?>>
         <thead>
           <tr>
-            <th>Item</th><?php if ($showStockLocation): ?><th>Location</th><?php endif; ?><th>Kind</th><th>Code</th><th>Unit</th><th class="right">On hand</th><th class="right">Buy</th><th class="right">Sell</th><th class="right">Reorder</th><th><?= h($taxName) ?></th><th>Actions</th>
+            <th>Item</th><?php if ($showStockLocation): ?><th>Location</th><?php endif; ?><th>Kind</th><th>Code</th><th>Unit</th><th class="right">On hand</th><th class="right">Buy</th><th class="right">Sell</th><?php if (function_exists('company_wholesale_enabled') && company_wholesale_enabled()): ?><th class="right">Wholesale</th><?php endif; ?><th class="right">Reorder</th><th><?= h($taxName) ?></th><th>Actions</th>
           </tr>
         </thead>
         <tbody>
@@ -240,6 +241,10 @@ layout_start('Stock', $user);
               <td class="right mono"><?= $svc ? '-' : h(stock_qty_label((float) $row['qty_on_hand'])) ?></td>
               <td class="right mono"><?= $svc ? '-' : h(money((float) $row['buy_price'])) ?></td>
               <td class="right mono"><?= h(money((float) $row['sell_price'])) ?></td>
+              <?php if (function_exists('company_wholesale_enabled') && company_wholesale_enabled()):
+                  $wp = round((float) ($row['wholesale_price'] ?? 0), 2); ?>
+                <td class="right mono"><?= $wp > 0.0001 ? h(money($wp)) : '-' ?></td>
+              <?php endif; ?>
               <td class="right mono"><?= $svc ? '-' : h(stock_qty_label((float) $row['reorder_level'])) ?></td>
               <td><?= !empty($row['taxed']) ? 'Y' : 'N' ?></td>
               <td class="row-actions">
@@ -322,6 +327,14 @@ layout_start('Stock', $user);
         <label for="sell_price">Selling price</label>
         <input id="sell_price" name="sell_price" inputmode="decimal" value="<?= h($edit ? (string) $edit['sell_price'] : '') ?>">
       </div>
+      <?php if (function_exists('company_wholesale_enabled') && company_wholesale_enabled()):
+          $wpEdit = $edit ? round((float) ($edit['wholesale_price'] ?? 0), 2) : 0.0; ?>
+      <div>
+        <label for="wholesale_price">Wholesale price</label>
+        <input id="wholesale_price" name="wholesale_price" inputmode="decimal" value="<?= h($wpEdit > 0.0001 ? (string) $wpEdit : '') ?>" placeholder="Leave blank to use selling price">
+        <p class="hint">Used for customers marked Wholesale on this desk.</p>
+      </div>
+      <?php endif; ?>
       <div data-stock-goods>
         <label for="reorder_level">Reorder level</label>
         <input id="reorder_level" name="reorder_level" inputmode="decimal" value="<?= h($edit && !stock_item_is_service($edit) ? (string) $edit['reorder_level'] : '') ?>">

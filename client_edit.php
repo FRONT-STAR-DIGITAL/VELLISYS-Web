@@ -32,16 +32,29 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $country = post('country') ?: null;
     $notes = post('party_notes') ?: null;
     $status = party_normalize_status(post('status'));
+    $wholesaleOn = function_exists('company_wholesale_enabled') && company_wholesale_enabled()
+        && function_exists('db_has_column') && db_has_column(db(), 'parties', 'price_list');
+    $priceList = $wholesaleOn
+        ? party_normalize_price_list(post('price_list'))
+        : 'retail';
     $entity = function_exists('normalize_party_entity') ? normalize_party_entity(post('to_entity') ?: post('entity') ?: '') : 'person';
     $profileJson = function_exists('posted_to_extras')
         ? json_encode(compact_party_extras(merge_party_profile($party ? party_profile($party) : [], posted_to_extras())), JSON_UNESCAPED_UNICODE)
         : null;
     if ($id && $party) {
-        db_exec(
-            'UPDATE parties SET name=?, kind=?, status=?, tin=?, contact_person=?, phone=?, phone2=?, email=?, address=?, city=?, country=?, notes=? WHERE id=? AND company_id=?',
-            'ssssssssssssii',
-            [$name, $kind, $status, $tin, $contact, $phone, $phone2, $email, $address, $city, $country, $notes, $id, $cid]
-        );
+        if ($wholesaleOn) {
+            db_exec(
+                'UPDATE parties SET name=?, kind=?, status=?, price_list=?, tin=?, contact_person=?, phone=?, phone2=?, email=?, address=?, city=?, country=?, notes=? WHERE id=? AND company_id=?',
+                'sssssssssssssii',
+                [$name, $kind, $status, $priceList, $tin, $contact, $phone, $phone2, $email, $address, $city, $country, $notes, $id, $cid]
+            );
+        } else {
+            db_exec(
+                'UPDATE parties SET name=?, kind=?, status=?, tin=?, contact_person=?, phone=?, phone2=?, email=?, address=?, city=?, country=?, notes=? WHERE id=? AND company_id=?',
+                'ssssssssssssii',
+                [$name, $kind, $status, $tin, $contact, $phone, $phone2, $email, $address, $city, $country, $notes, $id, $cid]
+            );
+        }
         if (function_exists('persist_party_client_fields')) {
             persist_party_client_fields($id, ['entity' => $entity, 'profile' => $profileJson]);
         }
@@ -59,10 +72,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $branchOn = function_exists('parties_branch_ready') && parties_branch_ready()
         && function_exists('company_branches_enabled') && company_branches_enabled();
     if ($branchOn) {
+        if ($wholesaleOn) {
+            $newId = db_exec(
+                'INSERT INTO parties (company_id, branch_id, name, kind, status, price_list, tin, contact_person, phone, phone2, email, address, city, country, notes) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+                'iisssssssssssss',
+                [$cid, $home, $name, $kind, $status, $priceList, $tin, $contact, $phone, $phone2, $email, $address, $city, $country, $notes]
+            );
+        } else {
+            $newId = db_exec(
+                'INSERT INTO parties (company_id, branch_id, name, kind, status, tin, contact_person, phone, phone2, email, address, city, country, notes) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+                'iissssssssssss',
+                [$cid, $home, $name, $kind, $status, $tin, $contact, $phone, $phone2, $email, $address, $city, $country, $notes]
+            );
+        }
+    } elseif ($wholesaleOn) {
         $newId = db_exec(
-            'INSERT INTO parties (company_id, branch_id, name, kind, status, tin, contact_person, phone, phone2, email, address, city, country, notes) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
-            'iissssssssssss',
-            [$cid, $home, $name, $kind, $status, $tin, $contact, $phone, $phone2, $email, $address, $city, $country, $notes]
+            'INSERT INTO parties (company_id, name, kind, status, price_list, tin, contact_person, phone, phone2, email, address, city, country, notes) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+            'isssssssssssss',
+            [$cid, $name, $kind, $status, $priceList, $tin, $contact, $phone, $phone2, $email, $address, $city, $country, $notes]
         );
     } else {
         $newId = db_exec(
@@ -112,6 +139,17 @@ layout_start($party ? 'Edit client' : 'New client', $user);
         <?php endforeach; ?>
       </select>
     </div>
+    <?php if (function_exists('company_wholesale_enabled') && company_wholesale_enabled()):
+        $pl = function_exists('party_price_list') ? party_price_list($party ?? []) : 'retail'; ?>
+    <div>
+      <label for="price_list">Price list</label>
+      <select id="price_list" name="price_list">
+        <option value="retail" <?= $pl === 'retail' ? 'selected' : '' ?>>Retail</option>
+        <option value="wholesale" <?= $pl === 'wholesale' ? 'selected' : '' ?>>Wholesale</option>
+      </select>
+      <p class="hint">Wholesale uses each item’s wholesale price on Sale and invoices when set.</p>
+    </div>
+    <?php endif; ?>
     <div>
       <label for="to_entity">Person, company or other</label>
       <select id="to_entity" name="to_entity" data-to-entity>

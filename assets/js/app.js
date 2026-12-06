@@ -2486,6 +2486,22 @@ document.querySelectorAll('[data-kinds-form]').forEach(function (form) {
     box.style.maxWidth = 'min(92vw, 360px)';
     box.style.zIndex = '80';
   }
+  function docPriceList() {
+    var form = table.closest('form') || document.querySelector('[data-party-book]');
+    if (!form) return 'retail';
+    var party = form.querySelector('#party_id');
+    var book = {};
+    try { book = JSON.parse(form.getAttribute('data-party-book') || '{}'); } catch (e) { return 'retail'; }
+    var id = party ? String(party.value || '') : '';
+    var row = id ? (book[id] || book[String(id)] || null) : null;
+    return row && row.price_list === 'wholesale' ? 'wholesale' : 'retail';
+  }
+  function catalogUnitPrice(p) {
+    if (docPriceList() === 'wholesale' && p.wholesale != null && Number(p.wholesale) > 0.0001) {
+      return p.wholesale;
+    }
+    return p.sell;
+  }
   function fill(inp, p) {
     var row = inp.closest('tr');
     if (!row) return;
@@ -2497,7 +2513,7 @@ document.querySelectorAll('[data-kinds-form]').forEach(function (form) {
     if (desc) desc.value = p.description || '';
     var rate = row.querySelector('[data-line-rate]');
     if (rate) {
-      var sell = p.sell;
+      var sell = catalogUnitPrice(p);
       if (sell != null && sell !== '') {
         rate.value = typeof formatMoneyCommas === 'function'
           ? formatMoneyCommas(String(sell), true)
@@ -2538,7 +2554,8 @@ document.querySelectorAll('[data-kinds-form]').forEach(function (form) {
       return String(p.name).toLowerCase().indexOf(s) !== -1 || String(p.sku).toLowerCase().indexOf(s) !== -1;
     }).slice(0, 8);
     var html = list.map(function (p) {
-      return '<button type="button" class="pos-opt" data-id="' + p.id + '"><strong>' + esc(p.name) + '</strong><span>' + esc(p.sku || '') + (p.service ? ' · Service' : (p.qty != null ? ' · ' + p.qty + ' left' : '')) + ' · ' + esc(p.sell) + '</span></button>';
+      var unit = catalogUnitPrice(p);
+      return '<button type="button" class="pos-opt" data-id="' + p.id + '"><strong>' + esc(p.name) + '</strong><span>' + esc(p.sku || '') + (p.service ? ' · Service' : (p.qty != null ? ' · ' + p.qty + ' left' : '')) + ' · ' + esc(unit) + '</span></button>';
     }).join('');
     var exact = list.some(function (p) { return String(p.name).toLowerCase() === s; });
     if (!exact) {
