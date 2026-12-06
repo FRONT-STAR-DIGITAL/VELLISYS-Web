@@ -1042,7 +1042,7 @@ $locUgRegion = in_array($locRegion, uganda_regions(), true) ? $locRegion : '';
         <input type="checkbox" name="sms_enabled" value="1" <?= company_sms_enabled($company) ? 'checked' : '' ?>>
         Enable SMS for this desk
       </label>
-      <p class="hint">Shared EgoSMS pool. Desk staff send manually only — no auto reminders, no receipt SMS to their clients.</p>
+      <p class="hint">Shared EgoSMS pool. Desk staff send manually only - no auto reminders, no receipt SMS to their clients.</p>
     </div>
     <div>
       <label for="sms_credits_left">Credits remaining</label>

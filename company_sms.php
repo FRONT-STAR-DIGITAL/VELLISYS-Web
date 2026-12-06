@@ -79,7 +79,7 @@ if ($hubMode) {
   <div class="card form-wide" style="margin-bottom:16px">
     <p class="flash flash-err" style="margin:0">
       <?= icon('alert', 16) ?>
-      SMS is not enabled on this desk yet. Load credits to turn it on — then send from clients, debtors, or compose below.
+      SMS is not enabled on this desk yet. Load credits to turn it on - then send from clients, debtors, or compose below.
     </p>
     <?php if (is_desk_admin()): ?>
       <div class="actions" style="margin-top:14px">
@@ -147,9 +147,9 @@ if ($hubMode) {
               $kindLabel = $kind === 'custom' ? 'Custom' : (company_sms_template_labels()[$kind] ?? $kind);
               ?>
             <tr>
-              <td><?= h($when !== '' ? $when : '—') ?></td>
+              <td><?= h($when !== '' ? $when : '-') ?></td>
               <td><?= h($kindLabel) ?></td>
-              <td><?= h($phoneDisp !== '' ? $phoneDisp : '—') ?></td>
+              <td><?= h($phoneDisp !== '' ? $phoneDisp : '-') ?></td>
               <td><?= h((string) ($row['status'] ?? '')) ?></td>
               <td><?= h((string) ($row['body'] ?? '')) ?></td>
             </tr>
@@ -186,7 +186,7 @@ if ($hubMode) {
     exit;
 }
 
-/* ── Manual remind (party / document) — unchanged behaviour ── */
+/* Manual remind (party / document) - unchanged behaviour */
 if (!$company || !company_sms_enabled($company)) {
     flash('SMS is not enabled for this desk. Load SMS credits first.', 'err');
     redirect(is_desk_admin() ? 'company_sms_buy.php' : 'company_sms.php');
@@ -299,7 +299,7 @@ layout_start('Send SMS', $user);
     <h1><?= icon('phone') ?>Send SMS</h1>
     <p class="lede">
       Short reminder (≤<?= (int) SMS_MAX_LEN ?> characters) to this client’s phone on file.
-      Uses your desk SMS credits — not a separate number field.
+      Uses your desk SMS credits - not a separate number field.
     </p>
   </div>
   <div class="actions page-actions">

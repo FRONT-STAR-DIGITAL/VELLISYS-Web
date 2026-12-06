@@ -658,20 +658,28 @@ function company_sms_announce_pending(?array $user = null): bool
 function company_sms_announce_dismiss(?int $userId = null): void
 {
     $key = company_sms_announce_key();
-    if ($userId !== null && $userId > 0) {
+    // Always seed the session bag first so a failed / delayed DB write still
+    // hides the popup on the next paint in this browser session.
+    if (!isset($_SESSION['notif_dismissed']) || !is_array($_SESSION['notif_dismissed'])) {
+        $_SESSION['notif_dismissed'] = [];
+    }
+    $_SESSION['notif_dismissed'][$key] = time();
+
+    $uid = ($userId !== null && $userId > 0)
+        ? $userId
+        : (int) ((function_exists('current_user') ? (current_user()['id'] ?? 0) : 0) ?: ($_SESSION['user_id'] ?? 0));
+    if ($uid > 0) {
         try {
             db_exec(
                 'INSERT IGNORE INTO notification_dismissals (user_id, dismiss_key, created_at) VALUES (?,?,NOW())',
                 'is',
-                [$userId, $key]
+                [$uid, $key]
             );
         } catch (Throwable $e) {
+            // Table may not exist yet; session bag still hides the popup.
         }
-        if (isset($_SESSION['notif_dismissed']) && is_array($_SESSION['notif_dismissed'])) {
-            $_SESSION['notif_dismissed'][$key] = time();
-        }
-        return;
     }
+    // Keep bell / enrich path in sync when the shared helper is available.
     if (function_exists('notification_dismiss')) {
         notification_dismiss($key);
     }
@@ -690,7 +698,7 @@ function company_sms_announce_notifications(): array
         'type' => 'sms_announce',
         'tone' => 'info',
         'title' => 'New! Remind customers with SMS',
-        'meta' => 'Debtors, invoices, payments · UGX ' . $price . ' per SMS',
+        'meta' => 'Debtors, invoices, payments - UGX ' . $price . ' per SMS',
         'href' => url('company_sms_buy.php'),
         'key' => company_sms_announce_key(),
         'sort' => '0-sms-announce',
@@ -743,7 +751,7 @@ function company_sms_default_templates(): array
     return [
         'balance' => '{brand}: Hi {name}, balance due is {amount}. Please settle soon. Thank you.',
         'overdue' => '{brand}: Hi {name}, {amount} is overdue. Please pay to keep your account current. Thank you.',
-        'payment' => '{brand}: Reminder for {name} — please pay {amount}. Thank you.',
+        'payment' => '{brand}: Reminder for {name} - please pay {amount}. Thank you.',
     ];
 }
 
@@ -1653,8 +1661,11 @@ function company_sms_pending_phone_orders(int $limit = 50): array
 function company_sms_admin_company_rows(int $limit = 500): array
 {
     try {
+        $hasTesting = function_exists('db_has_column') && db_has_column(db(), 'companies', 'testing_mode');
+        $cols = 'id, name, status, sms_enabled, sms_credits'
+            . ($hasTesting ? ', testing_mode' : '');
         return db_all(
-            "SELECT id, name, status, sms_enabled, sms_credits
+            "SELECT {$cols}
              FROM companies
              WHERE COALESCE(status,'') NOT IN ('deleted','archived')
              ORDER BY (sms_enabled = 1) DESC, sms_credits DESC, name ASC

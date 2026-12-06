@@ -14,6 +14,11 @@ if (!is_desk_admin()) {
     redirect('company_sms.php');
 }
 
+// Visiting the buy page counts as acting on the announce - close and remember.
+if (function_exists('company_sms_announce_dismiss')) {
+    company_sms_announce_dismiss((int) ($user['id'] ?? 0));
+}
+
 $unit = company_sms_unit_price();
 $mmPhone = company_sms_mm_phone();
 $merchant = function_exists('pesapal_merchant_display_name')
@@ -109,7 +114,7 @@ layout_start('Load SMS', $user);
       <p class="hint" style="margin:0 0 12px">
         Send <strong id="sms-mm-amt">UGX <?= number_format($amount, 0, '.', ',') ?></strong> to
         <a href="tel:+256<?= h(ltrim(preg_replace('/\D+/', '', $mmPhone) ?? '', '0')) ?>"><strong><?= h($mmPhone) ?></strong></a>.
-        We create a pending order and notify Super Admin — they confirm and top up. No automatic deposit detection.
+        We create a pending order and notify Super Admin - they confirm and top up. No automatic deposit detection.
       </p>
       <button class="btn ghost" type="submit" name="action" value="pay_phone"><?= icon('send') ?>I will pay <?= h($mmPhone) ?></button>
     </div>
