@@ -111,7 +111,7 @@ function admin_company_sms_render_rows(array $list, bool $pendingOnly): void
     }
 }
 
-layout_start('Company SMS', $user);
+layout_admin_start('Company SMS', $user);
 ?>
 <style>
 .sms-co-actions {

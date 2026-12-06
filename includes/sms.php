@@ -980,13 +980,13 @@ function company_sms_send_manual(
         return ['ok' => false, 'error' => 'Client or company is missing.'];
     }
     if (!company_sms_enabled($company)) {
-        return ['ok' => false, 'error' => 'SMS is not enabled for this desk. Ask Vellisys to turn it on.'];
+        return ['ok' => false, 'error' => 'SMS is not enabled for this desk. Load SMS credits first.'];
     }
     $credits = company_sms_credits($company);
     if ($credits < 1) {
         return [
             'ok' => false,
-            'error' => 'No SMS credits left. Ask Vellisys to top up (even if the EgoSMS pool still has balance).',
+            'error' => 'No SMS credits left. Load more on Load SMS.',
             'credits' => 0,
         ];
     }
@@ -1018,7 +1018,7 @@ function company_sms_send_manual(
     if (!company_sms_spend_credit($companyId)) {
         return [
             'ok' => false,
-            'error' => 'No SMS credits left. Ask Vellisys to top up (even if the EgoSMS pool still has balance).',
+            'error' => 'No SMS credits left. Load more on Load SMS.',
             'credits' => 0,
         ];
     }

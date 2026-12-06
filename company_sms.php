@@ -28,6 +28,9 @@ if ($hubMode) {
     $composePhone = trim((string) post('to_phone'));
     $composeBody = trim((string) post('message'));
     $previewPrefix = $brand . ': ';
+    // Textarea limit is the body only; server prefixes "Brand: " into the 160-char SMS.
+    $prefixLen = function_exists('mb_strlen') ? mb_strlen($previewPrefix) : strlen($previewPrefix);
+    $composeMax = max(1, (int) SMS_MAX_LEN - (int) $prefixLen);
 
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         csrf_check();
@@ -95,18 +98,18 @@ if ($hubMode) {
     <?= csrf_field() ?>
     <input type="hidden" name="action" value="compose">
     <p class="hint" style="margin:0 0 12px">
-      Blank message to any number (≤<?= (int) SMS_MAX_LEN ?> characters).
-      Receivers see your business name <strong><?= h($brand) ?></strong> at the start.
+      Blank message to any number (≤<?= (int) $composeMax ?> characters of your text).
+      Receivers see your business name <strong><?= h($brand) ?></strong> at the start (counts toward the <?= (int) SMS_MAX_LEN ?>-character SMS).
     </p>
     <label for="to_phone">To number</label>
     <input id="to_phone" name="to_phone" type="tel" inputmode="tel" autocomplete="tel"
            value="<?= h($composePhone) ?>" placeholder="07…" <?= $enabled && $credits > 0 ? 'required' : 'disabled' ?>>
     <label for="message" style="margin-top:12px">Message</label>
-    <textarea id="message" name="message" rows="4" maxlength="<?= (int) SMS_MAX_LEN ?>"
+    <textarea id="message" name="message" rows="4" maxlength="<?= (int) $composeMax ?>"
               placeholder="Write the SMS…" <?= $enabled && $credits > 0 ? 'required' : 'disabled' ?>><?= h($composeBody) ?></textarea>
     <p class="hint" id="sms-compose-hint">
       Starts as “<?= h($previewPrefix) ?>…” ·
-      <span id="sms-compose-count">0</span> / <?= (int) SMS_MAX_LEN ?> · 1 credit if sent
+      <span id="sms-compose-count">0</span> / <?= (int) SMS_MAX_LEN ?> total · 1 credit if sent
     </p>
     <?php if ($enabled && $credits < 1): ?>
       <p class="flash flash-err" style="margin:12px 0 0"><?= icon('alert', 16) ?>No credits left. Load SMS to keep sending.</p>
