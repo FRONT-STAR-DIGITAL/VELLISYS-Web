@@ -96,8 +96,17 @@ if ($hubMode) {
   flex-wrap: wrap;
   gap: 8px;
   padding: 0 22px 8px;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
 }
-.sms-log-filters .chip { gap: 8px; min-height: 36px; padding: 6px 12px; }
+.sms-log-filters .chip {
+  gap: 8px;
+  min-height: 36px;
+  padding: 6px 12px;
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
 .sms-log-count {
   display: inline-flex;
   align-items: center;
@@ -122,6 +131,9 @@ if ($hubMode) {
   align-items: end;
   gap: 10px;
   padding: 0 22px 12px;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
 }
 .sms-log-range .date-field {
   display: grid;
@@ -130,13 +142,22 @@ if ($hubMode) {
   font-size: 12px;
   font-weight: 600;
   color: var(--muted);
+  min-width: 0;
 }
 .sms-log-range input[type="date"] {
   margin: 0;
   min-height: 36px;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
 }
 .sms-log-empty { padding: 0 22px 22px; margin: 0; }
+#sent.card.sms-hub {
+  min-width: 0;
+  max-width: 100%;
+}
 .sms-log-table-wrap {
+  display: block;
   padding: 0 0 8px;
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
@@ -144,25 +165,31 @@ if ($hubMode) {
   max-width: 100%;
   min-width: 0;
   width: 100%;
+  box-sizing: border-box;
 }
 table.grid.sms-log-table {
   width: max-content;
   min-width: 100%;
   max-width: none;
 }
-table.grid.sms-log-table th,
-table.grid.sms-log-table td {
+/* Beat global table.grid td max-width:11rem so pan reveals full To / Status / View. */
+table.grid.sms-log-table:not(.lines):not(.lines-preview-table) th,
+table.grid.sms-log-table:not(.lines):not(.lines-preview-table) td:not(.row-actions):not(.right) {
   white-space: nowrap;
-}
-table.grid.sms-log-table td.sms-log-msg {
-  max-width: 22rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-table.grid.sms-log-table td.row-actions {
   max-width: none;
   overflow: visible;
   text-overflow: unset;
+}
+table.grid.sms-log-table:not(.lines):not(.lines-preview-table) td.sms-log-msg:not(.row-actions):not(.right) {
+  max-width: 18rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+table.grid.sms-log-table:not(.lines):not(.lines-preview-table) td.row-actions {
+  max-width: none;
+  overflow: visible;
+  text-overflow: unset;
+  white-space: nowrap;
 }
 .sms-log-modal[hidden] { display: none !important; }
 .sms-log-modal {
@@ -223,42 +250,98 @@ table.grid.sms-log-table td.row-actions {
   .sms-log-empty { padding-left: 12px; padding-right: 12px; }
   .card.sms-hub > .card-head { padding-left: 12px; padding-right: 12px; }
   .card.sms-hub.form-wide { padding-left: 0; padding-right: 0; }
+  .sms-hub-compose-form {
+    display: grid;
+    gap: 0;
+  }
+  .sms-hub-compose-form > label[for="message"] { margin-top: 10px; }
+  .sms-hub-compose-form textarea {
+    min-height: 96px;
+  }
   .sms-hub-actions {
     display: flex;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     gap: 8px;
+    margin-top: 14px;
   }
   .sms-hub-actions .btn {
-    flex: 1 1 auto;
+    flex: 1 1 0;
     min-height: 44px;
     justify-content: center;
   }
+  #sent.card.sms-hub {
+    overflow: hidden;
+  }
+  /* Chips: constrain width so overflow-x actually scrolls (Last month / All). */
   .sms-log-filters {
     flex-wrap: nowrap;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
     overflow-x: auto;
+    overflow-y: hidden;
     -webkit-overflow-scrolling: touch;
-    padding-bottom: 4px;
+    overscroll-behavior-x: contain;
+    scrollbar-width: thin;
+    padding-bottom: 8px;
+    touch-action: pan-x;
   }
   .sms-log-filters .chip {
     flex: 0 0 auto;
     white-space: nowrap;
   }
+  /* From–To + Apply: one compact row, no sideways scroll. */
   .sms-log-range {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    -webkit-overflow-scrolling: touch;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) max-content;
     align-items: end;
+    gap: 6px;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    overflow: visible;
   }
-  .sms-log-range .date-field,
-  .sms-log-range .btn {
-    flex: 0 0 auto;
+  .sms-log-range .date-field {
+    min-width: 0;
+  }
+  .sms-log-range .date-field > span {
+    font-size: 11px;
+    line-height: 1.2;
   }
   .sms-log-range input[type="date"] {
     font-size: 16px;
-    min-width: 9.5rem;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    padding: 6px 4px;
+  }
+  .sms-log-range input[type="date"]::-webkit-calendar-picker-indicator {
+    margin: 0 0 0 2px;
+    padding: 0;
+    width: 1rem;
+    height: 1rem;
+  }
+  .sms-log-range .btn {
+    white-space: nowrap;
+    min-height: 36px;
+    padding: 6px 8px;
+    font-size: 13px;
+  }
+  /* Real table pan: Status / Message / View past the fold. */
+  .sms-log-table-wrap {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior-x: contain;
+    touch-action: pan-x pan-y;
+    scrollbar-width: thin;
   }
   table.grid.sms-log-table {
-    min-width: 640px;
+    min-width: 680px;
+    width: max-content;
+    max-width: none;
+  }
+  table.grid.sms-log-table:not(.lines):not(.lines-preview-table) td.sms-log-msg:not(.row-actions):not(.right) {
+    max-width: 11rem;
   }
 }
 body.sms-log-modal-open { overflow: hidden; }
