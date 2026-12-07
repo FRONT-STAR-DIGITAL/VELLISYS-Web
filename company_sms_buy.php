@@ -20,12 +20,14 @@ if (function_exists('company_sms_announce_dismiss')) {
 }
 
 $unit = company_sms_unit_price();
+$minQty = company_sms_min_qty();
+$minAmount = company_sms_min_amount_ugx();
 $mmPhone = company_sms_mm_phone();
 $merchant = function_exists('pesapal_merchant_display_name')
     ? pesapal_merchant_display_name()
     : 'FRONT STAR DIGITAL INNOVATIONS';
 $credits = company_sms_credits($company);
-$qty = max(1, (int) ($_GET['qty'] ?? post('qty') ?: 100));
+$qty = max($minQty, (int) ($_GET['qty'] ?? post('qty') ?: $minQty));
 if ($qty > 100000) {
     $qty = 100000;
 }
@@ -34,17 +36,26 @@ $amount = $qty * $unit;
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     csrf_check();
     $action = post('action');
-    $qty = max(1, (int) post('qty'));
+    $qty = max(0, (int) post('qty'));
     if ($qty > 100000) {
         $qty = 100000;
     }
     $amount = $qty * $unit;
 
+    if ($qty < $minQty || $amount < $minAmount) {
+        flash(
+            'Minimum Load SMS purchase is UGX ' . number_format($minAmount, 0, '.', ',')
+            . ' (' . $minQty . ' SMS at UGX ' . $unit . ' each).',
+            'err'
+        );
+        redirect('company_sms_buy.php?qty=' . $minQty);
+    }
+
     if ($action === 'pay_pesapal') {
         $created = company_sms_create_order($company, $user, $qty, 'pesapal');
         if (empty($created['ok']) || empty($created['order'])) {
             flash((string) ($created['error'] ?? 'Could not start Pesapal payment.'), 'err');
-            redirect('company_sms_buy.php?qty=' . $qty);
+            redirect('company_sms_buy.php?qty=' . max($minQty, $qty));
         }
         $pay = company_sms_start_pesapal($created['order'], $company, $user);
         if (empty($pay['ok']) || trim((string) ($pay['redirect'] ?? '')) === '') {
@@ -58,7 +69,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $created = company_sms_create_order($company, $user, $qty, 'phone');
         if (empty($created['ok']) || empty($created['order'])) {
             flash((string) ($created['error'] ?? 'Could not create the mobile-money order.'), 'err');
-            redirect('company_sms_buy.php?qty=' . $qty);
+            redirect('company_sms_buy.php?qty=' . max($minQty, $qty));
         }
         company_sms_notify_phone_pending($created['order'], $company);
         flash(
@@ -80,6 +91,8 @@ layout_start('Load SMS', $user);
     <h1><?= icon('wallet') ?>Load SMS</h1>
     <p class="lede">
       Buy SMS credits for this desk at <strong>UGX <?= (int) $unit ?></strong> each.
+      Minimum load is <strong>UGX <?= number_format($minAmount, 0, '.', ',') ?></strong>
+      (<?= (int) $minQty ?> SMS).
       Payment to <strong><?= h($merchant) ?></strong> via Pesapal, or send mobile money to <?= h($mmPhone) ?>.
     </p>
   </div>
@@ -94,11 +107,12 @@ layout_start('Load SMS', $user);
   <div class="card-head"><h2><?= icon('phone', 16) ?>Quantity</h2></div>
   <div style="padding:0 22px 8px">
     <label for="qty">How many SMS?</label>
-    <input id="qty" name="qty" type="number" min="1" max="100000" step="1" value="<?= (int) $qty ?>" required
+    <input id="qty" name="qty" type="number" min="<?= (int) $minQty ?>" max="100000" step="1" value="<?= (int) $qty ?>" required
            oninput="var u=<?= (int) $unit ?>;var q=parseInt(this.value||'0',10)||0;var el=document.getElementById('sms-amount');if(el)el.textContent='UGX '+((q*u).toLocaleString('en-UG'));">
     <p class="hint" style="margin-top:10px">
       Amount: <strong id="sms-amount">UGX <?= number_format($amount, 0, '.', ',') ?></strong>
       · <?= (int) $unit ?> UGX × quantity
+      · minimum UGX <?= number_format($minAmount, 0, '.', ',') ?> (<?= (int) $minQty ?> SMS)
     </p>
   </div>
   <div class="form-grid" style="padding:8px 22px 22px">

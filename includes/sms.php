@@ -611,12 +611,30 @@ function sms_cron_authorized(?string $key): bool
 /** Commercial unit price for desk SMS packs (UGX). */
 const COMPANY_SMS_UNIT_PRICE = 45;
 
+/** Minimum company Load SMS purchase amount (UGX). */
+const COMPANY_SMS_MIN_AMOUNT_UGX = 10000;
+
 /** Mobile-money top-up number shown on the buy page (FS Digital). */
 const COMPANY_SMS_MM_PHONE = '0779971024';
 
 function company_sms_unit_price(): int
 {
     return COMPANY_SMS_UNIT_PRICE;
+}
+
+/** Minimum SMS quantity for a company Load SMS purchase (ceil of min amount / unit). */
+function company_sms_min_qty(): int
+{
+    $unit = company_sms_unit_price();
+    if ($unit < 1) {
+        return 1;
+    }
+    return (int) ceil(COMPANY_SMS_MIN_AMOUNT_UGX / $unit);
+}
+
+function company_sms_min_amount_ugx(): int
+{
+    return COMPANY_SMS_MIN_AMOUNT_UGX;
 }
 
 function company_sms_mm_phone(): string
@@ -1308,8 +1326,15 @@ function company_sms_create_order(
     if ($companyId < 1) {
         return ['ok' => false, 'error' => 'Company not found.'];
     }
-    if ($qty < 1 || $qty > 100000) {
-        return ['ok' => false, 'error' => 'Enter a quantity between 1 and 100,000.'];
+    $minQty = company_sms_min_qty();
+    $minAmount = company_sms_min_amount_ugx();
+    if ($qty < $minQty || $qty > 100000) {
+        return [
+            'ok' => false,
+            'error' => 'Minimum load is UGX ' . number_format($minAmount, 0, '.', ',')
+                . ' (' . $minQty . ' SMS). Enter a quantity between '
+                . $minQty . ' and 100,000.',
+        ];
     }
     $method = strtolower(trim($method));
     if (!in_array($method, ['pesapal', 'phone'], true)) {
@@ -1317,6 +1342,13 @@ function company_sms_create_order(
     }
     $unit = company_sms_unit_price();
     $amount = (float) ($qty * $unit);
+    if ($amount < $minAmount) {
+        return [
+            'ok' => false,
+            'error' => 'Minimum load is UGX ' . number_format($minAmount, 0, '.', ',')
+                . ' (' . $minQty . ' SMS at UGX ' . $unit . ' each).',
+        ];
+    }
     $now = function_exists('desk_now') ? desk_now()->format('Y-m-d H:i:s') : date('Y-m-d H:i:s');
     $publicId = company_sms_order_public_id();
     $ref = company_sms_order_merchant_ref();
