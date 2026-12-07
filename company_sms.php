@@ -614,52 +614,16 @@ if (!$party) {
 
 $phone = company_sms_party_phone($party);
 $phoneMissing = $phone === '';
-$amountLabel = '';
-if ($doc) {
-    $due = function_exists('document_due_amount')
-        ? document_due_amount($doc)
-        : (float) ($doc['balance'] ?? 0);
-    if ($due > 0.009) {
-        $amountLabel = money($due, doc_currency($doc));
-    }
-}
-if ($amountLabel === '') {
-    try {
-        $inv = db_all(
-            "SELECT d.* FROM documents d
-             WHERE d.company_id = ? AND d.party_id = ? AND d.kind = 'invoice' AND d.status <> 'void'",
-            'ii',
-            [$cid, $partyId]
-        );
-        $owed = 0.0;
-        $cur = default_currency();
-        foreach ($inv as $row) {
-            $owed += function_exists('document_due_amount') ? document_due_amount($row) : (float) ($row['balance'] ?? 0);
-            $cur = doc_currency($row);
-        }
-        if (function_exists('latest_receipt_due_among')) {
-            $rcpts = db_all(
-                "SELECT d.* FROM documents d
-                 WHERE d.company_id = ? AND d.party_id = ? AND d.kind = 'receipt' AND d.status <> 'void'
-                 ORDER BY d.date DESC, d.id DESC LIMIT 20",
-                'ii',
-                [$cid, $partyId]
-            );
-            $owed += latest_receipt_due_among($rcpts);
-        }
-        if ($owed > 0.009) {
-            $amountLabel = money($owed, $cur);
-        }
-    } catch (Throwable $e) {
-        $amountLabel = '';
-    }
-}
+$amountVars = company_sms_resolve_amount($doc, $kind, $cid, $partyId);
+$amountLabel = (string) ($amountVars['amount'] ?? '');
+$amountRef = (string) ($amountVars['ref'] ?? '');
 
 $brand = branding();
 $preview = company_sms_render($kind, [
     'brand' => (string) ($brand['name'] ?? $company['name'] ?? 'Desk'),
     'name' => (string) ($party['name'] ?? 'client'),
     'amount' => $amountLabel,
+    'ref' => $amountRef,
 ]);
 $credits = company_sms_credits($company);
 $phoneDisplay = $phone !== '' && function_exists('phone_format_international')
@@ -675,7 +639,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $kind,
         $amountLabel,
         $docId,
-        (int) ($user['id'] ?? 0)
+        (int) ($user['id'] ?? 0),
+        $amountRef
     );
     if (!empty($sent['ok'])) {
         $left = (int) ($sent['credits'] ?? 0);
@@ -732,9 +697,11 @@ layout_start('Send SMS', $user);
       Sends to <strong><?= h($phoneDisplay) ?></strong> from the client record.
       <?php if ($doc): ?>
         · <?= h(kind_meta($doc['kind'])['singular']) ?> <?= h($doc['number']) ?>
-        <?php if ($amountLabel !== ''): ?> · <?= h($amountLabel) ?><?php endif; ?>
+        <?php if ($amountLabel !== ''): ?>
+          · <?= $kind === 'received' ? 'Received' : 'Due' ?> <?= h($amountLabel) ?>
+        <?php endif; ?>
       <?php elseif ($amountLabel !== ''): ?>
-        · Outstanding <?= h($amountLabel) ?>
+        · <?= $kind === 'received' ? 'Amount' : 'Outstanding' ?> <?= h($amountLabel) ?>
       <?php endif; ?>
     </p>
     <label for="kind">Template</label>

@@ -763,13 +763,14 @@ function company_sms_party_phone(?array $party): string
     return $phone;
 }
 
-/** Default ≤160-char templates for desk client reminders. */
+/** Default ≤160-char templates for desk client reminders. Placeholders: {brand} {name} {amount} {ref}. */
 function company_sms_default_templates(): array
 {
     return [
         'balance' => '{brand}: Hi {name}, balance due is {amount}. Please settle soon. Thank you.',
         'overdue' => '{brand}: Hi {name}, {amount} is overdue. Please pay to keep your account current. Thank you.',
         'payment' => '{brand}: Reminder for {name} - please pay {amount}. Thank you.',
+        'received' => '{brand}: Payment received from {name}: {amount}{ref}. Thank you.',
     ];
 }
 
@@ -782,11 +783,194 @@ function company_sms_template_labels(): array
         'balance' => 'Balance due',
         'overdue' => 'Overdue',
         'payment' => 'Payment reminder',
+        'received' => 'Payment received',
+    ];
+}
+
+/** Currency-prefixed money label; empty when amount is negligible. */
+function company_sms_money_label(float $amount, ?string $currency = null): string
+{
+    if ($amount <= 0.009) {
+        return '';
+    }
+    $currency = $currency
+        ?: (function_exists('default_currency') ? default_currency() : 'UGX');
+    if (function_exists('money')) {
+        return money($amount, $currency);
+    }
+    return $currency . ' ' . number_format($amount, 0, '.', ',');
+}
+
+/**
+ * Due / balance for payment-style SMS templates from one document.
+ * Uses live due, then receipt list due (parent remain), then hydrated balance.
+ */
+function company_sms_doc_due_amount(?array $doc): float
+{
+    if (!$doc) {
+        return 0.0;
+    }
+    $kind = (string) ($doc['kind'] ?? '');
+    if (function_exists('document_due_amount')) {
+        $due = (float) document_due_amount($doc);
+        if ($due > 0.009) {
+            return $due;
+        }
+    }
+    // Allocation receipts: document_due_amount is 0; list due carries parent remain.
+    if ($kind === 'receipt' && function_exists('receipt_list_due')) {
+        $due = (float) receipt_list_due($doc);
+        if ($due > 0.009) {
+            return $due;
+        }
+    }
+    $stored = (float) ($doc['balance'] ?? 0);
+    if ($stored <= 0.009 && isset($doc['settlement']) && is_array($doc['settlement'])) {
+        $stored = (float) ($doc['settlement']['invoice_balance'] ?? $doc['settlement']['balance'] ?? 0);
+    }
+    if ($stored > 0.009) {
+        return $stored;
+    }
+    if (in_array($kind, ['invoice', 'expense'], true)) {
+        $total = (float) (($doc['totals']['total'] ?? 0));
+        if ($total <= 0.009 && function_exists('document_totals')) {
+            $total = (float) (document_totals($doc)['total'] ?? 0);
+        }
+        $paid = (float) ($doc['paid'] ?? 0);
+        return max(0.0, round($total - $paid, 2));
+    }
+    return 0.0;
+}
+
+/** Amount received / paid on a document (receipt cash or invoice paid). */
+function company_sms_doc_received_amount(?array $doc): float
+{
+    if (!$doc) {
+        return 0.0;
+    }
+    $kind = (string) ($doc['kind'] ?? '');
+    if ($kind === 'receipt') {
+        if (function_exists('receipt_received_amount')) {
+            $got = (float) receipt_received_amount($doc);
+            if ($got > 0.009) {
+                return $got;
+            }
+        }
+        if (isset($doc['settlement']) && is_array($doc['settlement'])) {
+            $got = (float) ($doc['settlement']['received'] ?? 0);
+            if ($got > 0.009) {
+                return $got;
+            }
+        }
+        $paid = (float) ($doc['paid'] ?? 0);
+        if ($paid > 0.009) {
+            return $paid;
+        }
+        return max(0.0, (float) ($doc['allocated_amount'] ?? 0));
+    }
+    if (in_array($kind, ['invoice', 'expense'], true)) {
+        $paid = (float) ($doc['paid'] ?? 0);
+        if ($paid > 0.009) {
+            return $paid;
+        }
+        $total = (float) (($doc['totals']['total'] ?? 0));
+        $bal = array_key_exists('balance', $doc) ? (float) $doc['balance'] : -1.0;
+        if ($bal >= 0.0 && $bal <= 0.009 && $total > 0.009) {
+            return $total;
+        }
+    }
+    return 0.0;
+}
+
+/**
+ * Open client outstanding (invoice balances + latest receipt due).
+ *
+ * @return array{amount:float,currency:string}
+ */
+function company_sms_party_outstanding(int $companyId, int $partyId): array
+{
+    $currency = function_exists('default_currency') ? default_currency() : 'UGX';
+    if ($companyId < 1 || $partyId < 1 || !function_exists('db_all')) {
+        return ['amount' => 0.0, 'currency' => $currency];
+    }
+    try {
+        $inv = db_all(
+            "SELECT d.* FROM documents d
+             WHERE d.company_id = ? AND d.party_id = ? AND d.kind = 'invoice' AND d.status <> 'void'",
+            'ii',
+            [$companyId, $partyId]
+        );
+        if ($inv && function_exists('attach_document_totals')) {
+            $inv = attach_document_totals($inv);
+        }
+        $owed = 0.0;
+        foreach ($inv as $row) {
+            $owed += company_sms_doc_due_amount($row);
+            if (function_exists('doc_currency')) {
+                $currency = doc_currency($row);
+            }
+        }
+        if (function_exists('latest_receipt_due_among')) {
+            $rcpts = db_all(
+                "SELECT d.* FROM documents d
+                 WHERE d.company_id = ? AND d.party_id = ? AND d.kind = 'receipt' AND d.status <> 'void'
+                 ORDER BY d.date DESC, d.id DESC LIMIT 20",
+                'ii',
+                [$companyId, $partyId]
+            );
+            if ($rcpts && function_exists('attach_document_totals')) {
+                $rcpts = attach_document_totals($rcpts);
+            }
+            $owed += (float) latest_receipt_due_among($rcpts);
+            if ($rcpts && function_exists('doc_currency')) {
+                $tip = function_exists('newest_receipt_among') ? newest_receipt_among($rcpts) : ($rcpts[0] ?? null);
+                if ($tip) {
+                    $currency = doc_currency($tip);
+                }
+            }
+        }
+        return ['amount' => max(0.0, round($owed, 2)), 'currency' => $currency];
+    } catch (Throwable $e) {
+        return ['amount' => 0.0, 'currency' => $currency];
+    }
+}
+
+/**
+ * Formatted amount (+ optional doc ref) for a company SMS template.
+ *
+ * @return array{amount:string,ref:string}
+ */
+function company_sms_resolve_amount(?array $doc, string $kind, int $companyId, int $partyId): array
+{
+    $currency = $doc && function_exists('doc_currency')
+        ? doc_currency($doc)
+        : (function_exists('default_currency') ? default_currency() : 'UGX');
+    $amount = 0.0;
+    $ref = '';
+
+    if ($kind === 'received') {
+        $amount = company_sms_doc_received_amount($doc);
+        $num = $doc ? trim((string) ($doc['number'] ?? '')) : '';
+        if ($num !== '') {
+            $ref = ' for ' . $num;
+        }
+    } else {
+        $amount = company_sms_doc_due_amount($doc);
+        if ($amount <= 0.009) {
+            $out = company_sms_party_outstanding($companyId, $partyId);
+            $amount = (float) ($out['amount'] ?? 0);
+            $currency = (string) ($out['currency'] ?? $currency);
+        }
+    }
+
+    return [
+        'amount' => company_sms_money_label($amount, $currency),
+        'ref' => $ref,
     ];
 }
 
 /**
- * @param array<string,string> $vars brand, name, amount
+ * @param array<string,string> $vars brand, name, amount, optional ref
  */
 function company_sms_render(string $kind, array $vars): string
 {
@@ -797,6 +981,7 @@ function company_sms_render(string $kind, array $vars): string
     $brand = trim((string) ($vars['brand'] ?? 'Vellisys'));
     $name = trim((string) ($vars['name'] ?? 'client'));
     $amount = trim((string) ($vars['amount'] ?? ''));
+    $ref = trim((string) ($vars['ref'] ?? ''));
     $cut = static function (string $s, int $n): string {
         if (function_exists('mb_strlen') && function_exists('mb_substr')) {
             return mb_strlen($s) > $n ? (mb_substr($s, 0, max(1, $n - 1)) . '…') : $s;
@@ -805,16 +990,29 @@ function company_sms_render(string $kind, array $vars): string
     };
     $brand = $cut($brand, 28);
     $name = $cut($name, 36);
-    $msg = str_replace(
-        ['{brand}', '{name}', '{amount}'],
-        [$brand, $name, $amount !== '' ? $amount : 'an amount'],
-        $defaults[$kind]
-    );
-    $msg = trim(preg_replace('/\s+/', ' ', $msg) ?? $msg);
-    if (function_exists('mb_strlen') && mb_strlen($msg) > SMS_MAX_LEN) {
-        $msg = mb_substr($msg, 0, SMS_MAX_LEN - 1) . '…';
-    } elseif (strlen($msg) > SMS_MAX_LEN) {
-        $msg = substr($msg, 0, SMS_MAX_LEN - 3) . '...';
+    $amountText = $amount !== '' ? $amount : ($kind === 'received' ? 'your payment' : 'an amount');
+    $len = static function (string $s): int {
+        return function_exists('mb_strlen') ? mb_strlen($s) : strlen($s);
+    };
+    $build = static function (string $refPart) use ($defaults, $kind, $brand, $name, $amountText): string {
+        $msg = str_replace(
+            ['{brand}', '{name}', '{amount}', '{ref}'],
+            [$brand, $name, $amountText, $refPart],
+            $defaults[$kind]
+        );
+        return trim(preg_replace('/\s+/', ' ', $msg) ?? $msg);
+    };
+    $msg = $build($ref);
+    // Prefer dropping the doc ref over truncating mid-sentence when over 160.
+    if ($ref !== '' && $len($msg) > SMS_MAX_LEN) {
+        $msg = $build('');
+    }
+    if ($len($msg) > SMS_MAX_LEN) {
+        if (function_exists('mb_substr')) {
+            $msg = mb_substr($msg, 0, SMS_MAX_LEN - 1) . '…';
+        } else {
+            $msg = substr($msg, 0, SMS_MAX_LEN - 3) . '...';
+        }
     }
     return $msg;
 }
@@ -990,7 +1188,8 @@ function company_sms_send_manual(
     string $kind,
     string $amountLabel = '',
     int $documentId = 0,
-    int $userId = 0
+    int $userId = 0,
+    string $ref = ''
 ): array {
     $companyId = (int) ($company['id'] ?? 0);
     $partyId = (int) ($party['id'] ?? 0);
@@ -1031,6 +1230,7 @@ function company_sms_send_manual(
         'brand' => $brand,
         'name' => (string) ($party['name'] ?? 'client'),
         'amount' => $amountLabel,
+        'ref' => $ref,
     ]);
 
     if (!company_sms_spend_credit($companyId)) {
@@ -1120,6 +1320,10 @@ function render_company_sms_button(?array $doc = null, ?array $party = null, boo
         } else {
             $kind = 'payment';
         }
+    } elseif ($doc && company_sms_doc_received_amount($doc) > 0.009
+        && company_sms_doc_due_amount($doc) <= 0.009) {
+        // Paid receipt / cleared invoice → thank-you with amount received.
+        $kind = 'received';
     }
     $href = company_sms_href($partyId > 0 ? $partyId : null, $docId > 0 ? $docId : null, $kind);
     $cls = $labeled ? 'btn ghost sm' : 'btn ghost sm icon-only';
