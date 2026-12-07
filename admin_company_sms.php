@@ -67,11 +67,9 @@ foreach ($rows as $r) {
 }
 
 /**
- * Company SMS admin list: card/stack on phones, table-like rows on desktop.
- *
  * @param list<array<string,mixed>> $list
  */
-function admin_company_sms_render_cards(array $list, bool $pendingOnly): void
+function admin_company_sms_render_rows(array $list, bool $pendingOnly): void
 {
     foreach ($list as $r) {
         $id = (int) ($r['id'] ?? 0);
@@ -82,46 +80,33 @@ function admin_company_sms_render_cards(array $list, bool $pendingOnly): void
         }
         $status = (string) ($r['status'] ?? '');
         $testing = !empty($r['testing_mode']);
-        $name = (string) ($r['name'] ?? ('#' . $id));
-        $statusLabel = ($status !== '' ? $status : 'desk') . ($testing ? ' · testing' : '');
         ?>
-        <article
-          class="sms-co-card"
-          id="co-<?= $id ?>"
-          data-sms-company
-          data-name="<?= h(mb_strtolower($name)) ?>"
-          data-status="<?= h(mb_strtolower($status)) ?>"
-        >
-          <div class="sms-co-card-company">
-            <span class="sms-co-col-label">Company</span>
-            <a href="<?= h(url('admin_company.php?id=' . $id . '#sms-credits')) ?>"><?= h($name) ?></a>
-            <div class="hint sms-co-card-status"><?= h($statusLabel) ?></div>
-          </div>
-          <div class="sms-co-card-stats">
-            <div class="sms-co-card-enabled-state">
-              <span class="sms-co-col-label">Status</span>
-              <span class="pill <?= $on ? 'ok' : 'offline' ?>"><?= $on ? 'Enabled' : 'Disabled' ?></span>
+        <tr id="co-<?= $id ?>" data-sms-company data-name="<?= h(mb_strtolower((string) ($r['name'] ?? ''))) ?>" data-status="<?= h(mb_strtolower($status)) ?>">
+          <td>
+            <a href="<?= h(url('admin_company.php?id=' . $id . '#sms-credits')) ?>"><?= h((string) ($r['name'] ?? ('#' . $id))) ?></a>
+            <div class="hint" style="margin:0">
+              <?= h($status !== '' ? $status : 'desk') ?><?= $testing ? ' · testing' : '' ?>
             </div>
-            <div class="sms-co-card-credits">
-              <span class="sms-co-col-label">Credits left</span>
-              <strong><?= $left ?></strong>
-            </div>
-          </div>
-          <form method="post" class="sms-co-actions sms-co-card-actions">
-            <?= csrf_field() ?>
-            <input type="hidden" name="action" value="save_company">
-            <input type="hidden" name="company_id" value="<?= $id ?>">
-            <label class="check sms-co-enabled">
-              <input type="checkbox" name="sms_enabled" value="1" <?= $on ? 'checked' : '' ?>>
-              Enabled
-            </label>
-            <label class="sms-co-delta">
-              <span class="hint">Δ credits</span>
-              <input name="sms_delta" type="number" min="-100000" max="100000" step="1" value="0" inputmode="numeric">
-            </label>
-            <button class="btn sm sms-co-save" type="submit"><?= icon('check', 14) ?>Save</button>
-          </form>
-        </article>
+          </td>
+          <td><?= $on ? 'Yes' : 'No' ?></td>
+          <td><strong><?= $left ?></strong></td>
+          <td class="row-actions">
+            <form method="post" class="sms-co-actions" style="margin:0">
+              <?= csrf_field() ?>
+              <input type="hidden" name="action" value="save_company">
+              <input type="hidden" name="company_id" value="<?= $id ?>">
+              <label class="check sms-co-enabled" style="margin:0">
+                <input type="checkbox" name="sms_enabled" value="1" <?= $on ? 'checked' : '' ?>>
+                Enabled
+              </label>
+              <label class="sms-co-delta" style="margin:0">
+                <span class="hint">Δ credits</span>
+                <input name="sms_delta" type="number" min="-100000" max="100000" step="1" value="0" inputmode="numeric">
+              </label>
+              <button class="btn sm sms-co-save" type="submit"><?= icon('check', 14) ?>Save</button>
+            </form>
+          </td>
+        </tr>
         <?php
     }
 }
@@ -129,6 +114,39 @@ function admin_company_sms_render_cards(array $list, bool $pendingOnly): void
 layout_admin_start('Company SMS', $user);
 ?>
 <style>
+/* Actions must escape the default grid td max-width:11rem clip (see .row-actions). */
+.sms-co-actions {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 10px;
+  min-width: max-content;
+}
+.sms-co-actions .sms-co-enabled {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  margin: 0 !important;
+  font-size: 13px;
+}
+.sms-co-actions .sms-co-delta {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  margin: 0 !important;
+  font-weight: 600;
+  font-size: 12px;
+}
+.sms-co-actions .sms-co-delta input {
+  width: 96px;
+  margin: 0;
+}
+.sms-co-actions .btn { flex: 0 0 auto; white-space: nowrap; }
 .sms-co-search {
   display: flex;
   flex-wrap: wrap;
@@ -143,117 +161,9 @@ layout_admin_start('Company SMS', $user);
   margin: 0;
 }
 .sms-co-empty[hidden] { display: none !important; }
-[data-sms-company][hidden] { display: none !important; }
-
-.sms-co-stack {
-  display: flex;
-  flex-direction: column;
-  gap: 0;
-  padding: 0 0 12px;
-  max-width: 100%;
-  min-width: 0;
-}
-.sms-co-head {
-  display: none;
-}
-.sms-co-col-label {
-  display: none;
-  font-size: 11px;
-  letter-spacing: .04em;
-  text-transform: uppercase;
-  color: var(--muted);
-  font-weight: 600;
-}
-.sms-co-card {
-  display: grid;
-  grid-template-columns: minmax(0, 1.5fr) 7rem 7.5rem minmax(18rem, 1.8fr);
-  gap: 12px 16px;
-  align-items: center;
-  width: 100%;
-  max-width: 100%;
-  min-width: 0;
-  box-sizing: border-box;
-  padding: 12px 22px;
-  border: 0;
-  border-bottom: 1px solid var(--line);
-  border-radius: 0;
-  background: transparent;
-  overflow: visible;
-}
-.sms-co-card:last-child { border-bottom: 0; }
-.sms-co-card-company {
-  min-width: 0;
-}
-.sms-co-card-company a {
-  display: block;
-  font-weight: 700;
-  font-size: 14px;
-  line-height: 1.35;
-  overflow-wrap: anywhere;
-  word-break: break-word;
-  white-space: normal;
-}
-.sms-co-card-status {
-  margin: 2px 0 0;
-  white-space: normal;
-}
-.sms-co-card-stats {
-  display: contents;
-}
-.sms-co-card-enabled-state {
-  min-width: 0;
-}
-.sms-co-card-credits {
-  min-width: 0;
-  line-height: 1.2;
-}
-.sms-co-card-credits strong {
-  font-size: 16px;
-  font-variant-numeric: tabular-nums;
-}
-.sms-co-actions,
-.sms-co-card-actions {
-  display: flex;
-  flex-direction: row;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-  margin: 0;
-  min-width: 0;
-}
-.sms-co-actions .sms-co-enabled,
-.sms-co-card-actions .sms-co-enabled {
-  display: inline-flex;
-  flex-direction: row;
-  align-items: center;
-  gap: 6px;
-  white-space: nowrap;
-  margin: 0 !important;
-  font-size: 13px;
-}
-.sms-co-actions .sms-co-delta,
-.sms-co-card-actions .sms-co-delta {
-  display: inline-flex;
-  flex-direction: row;
-  align-items: center;
-  gap: 6px;
-  white-space: nowrap;
-  margin: 0 !important;
-  font-weight: 600;
-  font-size: 12px;
-}
-.sms-co-actions .sms-co-delta input,
-.sms-co-card-actions .sms-co-delta input {
-  width: 96px;
-  margin: 0;
-}
-.sms-co-actions .btn,
-.sms-co-card-actions .btn {
-  flex: 0 0 auto;
-  white-space: nowrap;
-}
-
-/* Pending payments: keep horizontal pan. */
+tr[data-sms-company][hidden] { display: none !important; }
+/* Real iOS-friendly horizontal pan for company SMS admin tables. */
+#companies .table-scroll,
 #pending .table-scroll {
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
@@ -262,115 +172,48 @@ layout_admin_start('Company SMS', $user);
   min-width: 0;
   width: 100%;
 }
+#companies table.grid,
 #pending table.grid {
   width: max-content;
   min-width: 100%;
   max-width: none;
 }
+#companies table.grid th,
+#companies table.grid td,
 #pending table.grid th,
-#pending table.grid td { white-space: nowrap; }
+#pending table.grid td {
+  white-space: nowrap;
+}
+#companies table.grid td.row-actions,
 #pending table.grid td.row-actions {
   overflow: visible;
   max-width: none;
   text-overflow: unset;
 }
-
-/* Desktop: table-like header over the card rows. */
-@media (min-width: 721px) {
-  .sms-co-head {
-    display: grid;
-    grid-template-columns: minmax(0, 1.5fr) 7rem 7.5rem minmax(18rem, 1.8fr);
-    gap: 12px 16px;
-    align-items: end;
-    padding: 8px 22px;
-    border-bottom: 1px solid var(--line);
-    background: #f5f7fc;
-    font-size: 11px;
-    letter-spacing: .04em;
-    text-transform: uppercase;
-    color: var(--muted);
-    font-weight: 600;
-  }
-  #companies .sms-co-stack {
-    overflow-x: auto;
-    -webkit-overflow-scrolling: touch;
-  }
-}
-
-/* Phones: real stacked cards — nothing clipped horizontally. */
 @media (max-width: 720px) {
-  .sms-co-search {
-    padding: 0 12px 12px;
-  }
-  .sms-co-search input[type="search"] {
-    flex: 1 1 100%;
-    max-width: none;
-    min-width: 0;
-    width: 100%;
-    font-size: 16px;
-    min-height: 44px;
-  }
-  #companies > .card-head,
-  #companies .sms-co-empty {
-    padding-left: 12px;
-    padding-right: 12px;
-  }
-  .sms-co-stack {
-    gap: 12px;
-    padding: 0 12px 12px;
-  }
-  .sms-co-head { display: none !important; }
-  .sms-co-col-label {
-    display: block;
-    margin: 0 0 4px;
-  }
-  .sms-co-card {
-    display: flex;
-    flex-direction: column;
-    align-items: stretch;
-    gap: 12px;
-    padding: 14px;
-    border: 1px solid var(--line);
-    border-radius: 12px;
-    background: #fff;
-    text-align: left;
-  }
-  .sms-co-card-stats {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: 12px;
-    align-items: start;
-    width: 100%;
-  }
-  .sms-co-card-company a { font-size: 15px; }
-  .sms-co-card-credits strong { display: block; font-size: 22px; }
-  .sms-co-card-enabled-state,
-  .sms-co-card-credits {
-    text-align: left;
-  }
-  .sms-co-card-actions {
+  /* Keep Enabled + Δ on one line; stack Save so it is always tappable without swipe. */
+  #companies .sms-co-actions {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);
-    gap: 10px;
-    width: 100%;
+    gap: 8px 10px;
+    align-items: center;
+    min-width: 220px;
   }
-  .sms-co-card-actions .sms-co-enabled { grid-column: 1; }
-  .sms-co-card-actions .sms-co-delta {
-    grid-column: 2;
-    justify-self: stretch;
-    min-width: 0;
-  }
-  .sms-co-card-actions .sms-co-delta input {
-    width: 100%;
-    max-width: 140px;
-    min-width: 0;
-    font-size: 16px;
-  }
-  .sms-co-card-actions .sms-co-save {
+  #companies .sms-co-actions .sms-co-enabled { grid-column: 1; }
+  #companies .sms-co-actions .sms-co-delta { grid-column: 2; justify-self: start; }
+  #companies .sms-co-actions .sms-co-save {
     grid-column: 1 / -1;
     width: 100%;
     justify-content: center;
-    min-height: 44px;
+    min-height: 40px;
+  }
+  #companies .sms-co-actions .sms-co-delta input {
+    width: 88px;
+    font-size: 16px; /* avoid iOS zoom on focus */
+  }
+  #companies table.grid,
+  #pending table.grid {
+    min-width: 640px;
   }
 }
 </style>
@@ -453,26 +296,38 @@ layout_admin_start('Company SMS', $user);
   </div>
 
   <div class="card-head" style="padding-top:0"><h2 style="font-size:15px"><?= icon('check', 16) ?>Onboarded / live</h2></div>
-  <div class="sms-co-stack" data-sms-co-list="onboarded">
-    <div class="sms-co-head" aria-hidden="true">
-      <span>Company</span>
-      <span>Status</span>
-      <span>Credits left</span>
-      <span>Actions</span>
-    </div>
-    <?php admin_company_sms_render_cards($onboardedRows, $pendingOnly); ?>
+  <div class="table-scroll" style="padding:0 0 12px">
+    <table class="grid" data-sms-co-table="onboarded">
+      <thead>
+        <tr>
+          <th>Company</th>
+          <th>Enabled</th>
+          <th>Credits left</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        <?php admin_company_sms_render_rows($onboardedRows, $pendingOnly); ?>
+      </tbody>
+    </table>
   </div>
   <p class="hint sms-co-empty" data-sms-co-empty="onboarded" hidden style="padding:0 22px 12px;margin:0">No onboarded companies match.</p>
 
   <div class="card-head"><h2 style="font-size:15px"><?= icon('clock', 16) ?>Testing</h2></div>
-  <div class="sms-co-stack" data-sms-co-list="testing">
-    <div class="sms-co-head" aria-hidden="true">
-      <span>Company</span>
-      <span>Status</span>
-      <span>Credits left</span>
-      <span>Actions</span>
-    </div>
-    <?php admin_company_sms_render_cards($testingRows, $pendingOnly); ?>
+  <div class="table-scroll" style="padding:0 0 12px">
+    <table class="grid" data-sms-co-table="testing">
+      <thead>
+        <tr>
+          <th>Company</th>
+          <th>Enabled</th>
+          <th>Credits left</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        <?php admin_company_sms_render_rows($testingRows, $pendingOnly); ?>
+      </tbody>
+    </table>
   </div>
   <p class="hint sms-co-empty" data-sms-co-empty="testing" hidden style="padding:0 22px 12px;margin:0">No testing companies match.</p>
 
@@ -487,7 +342,7 @@ layout_admin_start('Company SMS', $user);
   if (!input) return;
   function apply() {
     var q = String(input.value || '').trim().toLowerCase();
-    document.querySelectorAll('[data-sms-company]').forEach(function (row) {
+    document.querySelectorAll('tr[data-sms-company]').forEach(function (row) {
       if (!q) {
         row.hidden = false;
         return;
@@ -497,10 +352,10 @@ layout_admin_start('Company SMS', $user);
       row.hidden = !(name.indexOf(q) !== -1 || status.indexOf(q) !== -1);
     });
     ['onboarded', 'testing'].forEach(function (key) {
-      var list = document.querySelector('[data-sms-co-list="' + key + '"]');
+      var table = document.querySelector('[data-sms-co-table="' + key + '"]');
       var empty = document.querySelector('[data-sms-co-empty="' + key + '"]');
-      if (!list || !empty) return;
-      var visible = list.querySelectorAll('[data-sms-company]:not([hidden])').length;
+      if (!table || !empty) return;
+      var visible = table.querySelectorAll('tbody tr[data-sms-company]:not([hidden])').length;
       empty.hidden = visible > 0;
     });
   }

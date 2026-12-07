@@ -1688,8 +1688,20 @@ function company_sms_log_period_bounds(string $preset): array
     if ($preset === 'this_week') {
         return [date('Y-m-d', strtotime('monday this week')), $today];
     }
+    if ($preset === 'last_week') {
+        return [
+            date('Y-m-d', strtotime('monday last week')),
+            date('Y-m-d', strtotime('sunday last week')),
+        ];
+    }
     if ($preset === 'this_month') {
         return [date('Y-m-01'), $today];
+    }
+    if ($preset === 'last_month') {
+        return [
+            date('Y-m-01', strtotime('first day of last month')),
+            date('Y-m-t', strtotime('last day of last month')),
+        ];
     }
     return ['', ''];
 }
@@ -1697,11 +1709,17 @@ function company_sms_log_period_bounds(string $preset): array
 /**
  * Counts on company_sms_log for the desk (not capped by the list limit).
  *
- * @return array{all:int,this_week:int,this_month:int}
+ * @return array{all:int,this_week:int,last_week:int,this_month:int,last_month:int}
  */
 function company_sms_log_counts(int $companyId): array
 {
-    $out = ['all' => 0, 'this_week' => 0, 'this_month' => 0];
+    $out = [
+        'all' => 0,
+        'this_week' => 0,
+        'last_week' => 0,
+        'this_month' => 0,
+        'last_month' => 0,
+    ];
     if ($companyId < 1) {
         return $out;
     }
@@ -1713,23 +1731,19 @@ function company_sms_log_counts(int $companyId): array
         );
         $out['all'] = (int) ($all['n'] ?? 0);
 
-        [$weekFrom, $weekTo] = company_sms_log_period_bounds('this_week');
-        $week = db_one(
-            'SELECT COUNT(*) AS n FROM company_sms_log
-             WHERE company_id = ? AND DATE(created_at) >= ? AND DATE(created_at) <= ?',
-            'iss',
-            [$companyId, $weekFrom, $weekTo]
-        );
-        $out['this_week'] = (int) ($week['n'] ?? 0);
-
-        [$monthFrom, $monthTo] = company_sms_log_period_bounds('this_month');
-        $month = db_one(
-            'SELECT COUNT(*) AS n FROM company_sms_log
-             WHERE company_id = ? AND DATE(created_at) >= ? AND DATE(created_at) <= ?',
-            'iss',
-            [$companyId, $monthFrom, $monthTo]
-        );
-        $out['this_month'] = (int) ($month['n'] ?? 0);
+        foreach (['this_week', 'last_week', 'this_month', 'last_month'] as $key) {
+            [$from, $to] = company_sms_log_period_bounds($key);
+            if ($from === '' || $to === '') {
+                continue;
+            }
+            $row = db_one(
+                'SELECT COUNT(*) AS n FROM company_sms_log
+                 WHERE company_id = ? AND DATE(created_at) >= ? AND DATE(created_at) <= ?',
+                'iss',
+                [$companyId, $from, $to]
+            );
+            $out[$key] = (int) ($row['n'] ?? 0);
+        }
     } catch (Throwable $e) {
         // Log table may be missing on a fresh install.
     }

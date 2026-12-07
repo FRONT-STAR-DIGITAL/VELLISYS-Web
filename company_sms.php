@@ -24,13 +24,25 @@ if ($hubMode) {
     $credits = company_sms_credits($company);
     $unit = company_sms_unit_price();
     $brand = company_sms_brand_name($company);
-    $logPeriod = strtolower(trim((string) ($_GET['range'] ?? 'all')));
-    if (!in_array($logPeriod, ['all', 'this_week', 'this_month'], true)) {
+    $logPeriodInfo = function_exists('period_range') ? period_range() : ['preset' => 'all', 'from' => '', 'to' => ''];
+    $logPeriod = (string) ($logPeriodInfo['preset'] ?? 'all');
+    $allowedPeriods = ['all', 'this_week', 'last_week', 'this_month', 'last_month', 'custom'];
+    if (!in_array($logPeriod, $allowedPeriods, true)) {
         $logPeriod = 'all';
     }
-    [$logFrom, $logTo] = company_sms_log_period_bounds($logPeriod);
+    $logFrom = trim((string) ($logPeriodInfo['from'] ?? ''));
+    $logTo = trim((string) ($logPeriodInfo['to'] ?? ''));
+    if ($logFrom === '' || $logTo === '') {
+        if ($logPeriod !== 'all' && $logPeriod !== 'custom') {
+            [$logFrom, $logTo] = company_sms_log_period_bounds($logPeriod);
+        } else {
+            $logFrom = '';
+            $logTo = '';
+            $logPeriod = 'all';
+        }
+    }
     $logCounts = company_sms_log_counts($cid);
-    $logLimit = $logPeriod === 'all' ? 80 : 200;
+    $logLimit = ($logFrom !== '' && $logTo !== '') ? 200 : 100;
     $log = company_sms_log_rows($cid, $logLimit, $logFrom, $logTo);
     $composePhone = trim((string) post('to_phone'));
     $composeBody = trim((string) post('message'));
@@ -70,7 +82,9 @@ if ($hubMode) {
     layout_start('SMS', $user);
     $logChips = [
         'this_week' => 'This week',
+        'last_week' => 'Last week',
         'this_month' => 'This month',
+        'last_month' => 'Last month',
         'all' => 'All',
     ];
     ?>
@@ -81,7 +95,7 @@ if ($hubMode) {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  padding: 0 22px 12px;
+  padding: 0 22px 8px;
 }
 .sms-log-filters .chip { gap: 8px; min-height: 36px; padding: 6px 12px; }
 .sms-log-count {
@@ -102,72 +116,54 @@ if ($hubMode) {
   background: color-mix(in srgb, #fff 22%, transparent);
   color: var(--on-brand, #fff);
 }
+.sms-log-range {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 10px;
+  padding: 0 22px 12px;
+}
+.sms-log-range .date-field {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.sms-log-range input[type="date"] {
+  margin: 0;
+  min-height: 36px;
+}
 .sms-log-empty { padding: 0 22px 22px; margin: 0; }
-.sms-log-table-wrap { padding: 0 0 8px; }
+.sms-log-table-wrap {
+  padding: 0 0 8px;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+  max-width: 100%;
+  min-width: 0;
+  width: 100%;
+}
+table.grid.sms-log-table {
+  width: max-content;
+  min-width: 100%;
+  max-width: none;
+}
+table.grid.sms-log-table th,
+table.grid.sms-log-table td {
+  white-space: nowrap;
+}
 table.grid.sms-log-table td.sms-log-msg {
   max-width: 22rem;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
 }
 table.grid.sms-log-table td.row-actions {
   max-width: none;
   overflow: visible;
   text-overflow: unset;
-  white-space: nowrap;
 }
-.sms-log-cards { display: none; }
-.sms-log-card {
-  display: grid;
-  gap: 8px;
-  padding: 14px 12px;
-  border-bottom: 1px solid var(--line);
-  min-width: 0;
-  max-width: 100%;
-  box-sizing: border-box;
-}
-.sms-log-card:last-child { border-bottom: 0; }
-.sms-log-card-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px 10px;
-  min-width: 0;
-}
-.sms-log-card-when {
-  font-size: 12px;
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-}
-.sms-log-card-line {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 10px;
-  align-items: baseline;
-  min-width: 0;
-  font-size: 13px;
-}
-.sms-log-card-kind { font-weight: 700; }
-.sms-log-card-to {
-  min-width: 0;
-  overflow-wrap: anywhere;
-  word-break: break-word;
-  color: var(--muted);
-}
-.sms-log-card-body {
-  margin: 0;
-  font-size: 13.5px;
-  line-height: 1.4;
-  overflow-wrap: anywhere;
-  word-break: break-word;
-  color: var(--ink);
-  display: -webkit-box;
-  -webkit-line-clamp: 3;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-.sms-log-card-actions { margin: 0; }
 .sms-log-modal[hidden] { display: none !important; }
 .sms-log-modal {
   position: fixed;
@@ -223,6 +219,7 @@ table.grid.sms-log-table td.row-actions {
   .page-head.sms-hub .lede { font-size: 13px; }
   .sms-hub-compose-form,
   .sms-log-filters,
+  .sms-log-range,
   .sms-log-empty { padding-left: 12px; padding-right: 12px; }
   .card.sms-hub > .card-head { padding-left: 12px; padding-right: 12px; }
   .card.sms-hub.form-wide { padding-left: 0; padding-right: 0; }
@@ -246,15 +243,22 @@ table.grid.sms-log-table td.row-actions {
     flex: 0 0 auto;
     white-space: nowrap;
   }
-  .sms-log-table-wrap { display: none; }
-  .sms-log-cards {
-    display: block;
-    padding: 0 0 8px;
-    max-width: 100%;
-    min-width: 0;
+  .sms-log-range {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    align-items: end;
   }
-  .sms-log-card-actions .btn {
-    min-height: 40px;
+  .sms-log-range .date-field,
+  .sms-log-range .btn {
+    flex: 0 0 auto;
+  }
+  .sms-log-range input[type="date"] {
+    font-size: 16px;
+    min-width: 9.5rem;
+  }
+  table.grid.sms-log-table {
+    min-width: 640px;
   }
 }
 body.sms-log-modal-open { overflow: hidden; }
@@ -326,7 +330,11 @@ body.sms-log-modal-open { overflow: hidden; }
   <div class="card-head"><h2><?= icon('clock', 16) ?>Sent log</h2></div>
   <div class="sms-log-filters" role="navigation" aria-label="Sent log period">
     <?php foreach ($logChips as $key => $label):
-        $href = url('company_sms.php?range=' . $key . '#sent');
+        $href = url('company_sms.php?' . http_build_query([
+            'range' => $key,
+            'from' => '',
+            'to' => '',
+        ])) . '#sent';
         $count = (int) ($logCounts[$key] ?? 0);
         ?>
       <a class="chip<?= $logPeriod === $key ? ' is-on' : '' ?>" href="<?= h($href) ?>">
@@ -335,6 +343,18 @@ body.sms-log-modal-open { overflow: hidden; }
       </a>
     <?php endforeach; ?>
   </div>
+  <form class="sms-log-range" method="get" action="<?= h(url('company_sms.php')) ?>#sent">
+    <input type="hidden" name="range" value="custom">
+    <label class="date-field">
+      <span>From</span>
+      <input id="sms-log-from" type="date" name="from" value="<?= h($logPeriod === 'custom' ? $logFrom : '') ?>" aria-label="From date" required>
+    </label>
+    <label class="date-field">
+      <span>To</span>
+      <input id="sms-log-to" type="date" name="to" value="<?= h($logPeriod === 'custom' ? $logTo : '') ?>" aria-label="To date" required>
+    </label>
+    <button class="btn ghost sm" type="submit">Apply</button>
+  </form>
   <?php if (!$log): ?>
     <p class="hint sms-log-empty">
       <?php if (($logCounts['all'] ?? 0) < 1): ?>
@@ -391,46 +411,6 @@ body.sms-log-modal-open { overflow: hidden; }
           <?php endforeach; ?>
         </tbody>
       </table>
-    </div>
-    <div class="sms-log-cards">
-      <?php foreach ($log as $row):
-          $when = trim((string) ($row['created_at'] ?? ''));
-          $phoneDisp = (string) ($row['phone'] ?? '');
-          if ($phoneDisp !== '' && function_exists('phone_format_international')) {
-              $phoneDisp = phone_format_international($phoneDisp);
-          }
-          $kind = (string) ($row['kind'] ?? '');
-          $kindLabel = $kind === 'custom' ? 'Custom' : (company_sms_template_labels()[$kind] ?? $kind);
-          $status = (string) ($row['status'] ?? '');
-          $body = (string) ($row['body'] ?? '');
-          $statusClass = $status === 'sent' ? 'ok' : ($status === 'failed' ? 'bad' : '');
-          ?>
-        <article class="sms-log-card">
-          <div class="sms-log-card-meta">
-            <span class="sms-log-card-when"><?= h($when !== '' ? $when : '-') ?></span>
-            <?php if ($status !== ''): ?>
-              <span class="pill<?= $statusClass !== '' ? ' ' . h($statusClass) : '' ?>"><?= h($status) ?></span>
-            <?php endif; ?>
-          </div>
-          <div class="sms-log-card-line">
-            <span class="sms-log-card-kind"><?= h($kindLabel) ?></span>
-            <span class="sms-log-card-to"><?= h($phoneDisp !== '' ? $phoneDisp : '-') ?></span>
-          </div>
-          <p class="sms-log-card-body"><?= h($body !== '' ? $body : '—') ?></p>
-          <div class="actions sms-log-card-actions">
-            <button
-              class="btn ghost sm"
-              type="button"
-              data-sms-view
-              data-when="<?= h($when) ?>"
-              data-kind="<?= h($kindLabel) ?>"
-              data-to="<?= h($phoneDisp) ?>"
-              data-status="<?= h($status) ?>"
-              data-body="<?= h($body) ?>"
-            ><?= icon('eye', 14) ?>View</button>
-          </div>
-        </article>
-      <?php endforeach; ?>
     </div>
   <?php endif; ?>
 </div>
