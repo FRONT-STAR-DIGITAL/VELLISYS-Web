@@ -90,7 +90,7 @@ function admin_company_sms_render_rows(array $list, bool $pendingOnly): void
           </td>
           <td><?= $on ? 'Yes' : 'No' ?></td>
           <td><strong><?= $left ?></strong></td>
-          <td>
+          <td class="row-actions">
             <form method="post" class="sms-co-actions" style="margin:0">
               <?= csrf_field() ?>
               <input type="hidden" name="action" value="save_company">
@@ -101,9 +101,9 @@ function admin_company_sms_render_rows(array $list, bool $pendingOnly): void
               </label>
               <label class="sms-co-delta" style="margin:0">
                 <span class="hint">Δ credits</span>
-                <input name="sms_delta" type="number" min="-100000" max="100000" step="1" value="0">
+                <input name="sms_delta" type="number" min="-100000" max="100000" step="1" value="0" inputmode="numeric">
               </label>
-              <button class="btn sm" type="submit"><?= icon('check', 14) ?>Save</button>
+              <button class="btn sm sms-co-save" type="submit"><?= icon('check', 14) ?>Save</button>
             </form>
           </td>
         </tr>
@@ -114,6 +114,7 @@ function admin_company_sms_render_rows(array $list, bool $pendingOnly): void
 layout_admin_start('Company SMS', $user);
 ?>
 <style>
+/* Actions must escape the default grid td max-width:11rem clip (see .row-actions). */
 .sms-co-actions {
   display: flex;
   flex-direction: row;
@@ -161,6 +162,60 @@ layout_admin_start('Company SMS', $user);
 }
 .sms-co-empty[hidden] { display: none !important; }
 tr[data-sms-company][hidden] { display: none !important; }
+/* Real iOS-friendly horizontal pan for company SMS admin tables. */
+#companies .table-scroll,
+#pending .table-scroll {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+  max-width: 100%;
+  min-width: 0;
+  width: 100%;
+}
+#companies table.grid,
+#pending table.grid {
+  width: max-content;
+  min-width: 100%;
+  max-width: none;
+}
+#companies table.grid th,
+#companies table.grid td,
+#pending table.grid th,
+#pending table.grid td {
+  white-space: nowrap;
+}
+#companies table.grid td.row-actions,
+#pending table.grid td.row-actions {
+  overflow: visible;
+  max-width: none;
+  text-overflow: unset;
+}
+@media (max-width: 720px) {
+  /* Keep Enabled + Δ on one line; stack Save so it is always tappable without swipe. */
+  #companies .sms-co-actions {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 8px 10px;
+    align-items: center;
+    min-width: 220px;
+  }
+  #companies .sms-co-actions .sms-co-enabled { grid-column: 1; }
+  #companies .sms-co-actions .sms-co-delta { grid-column: 2; justify-self: start; }
+  #companies .sms-co-actions .sms-co-save {
+    grid-column: 1 / -1;
+    width: 100%;
+    justify-content: center;
+    min-height: 40px;
+  }
+  #companies .sms-co-actions .sms-co-delta input {
+    width: 88px;
+    font-size: 16px; /* avoid iOS zoom on focus */
+  }
+  #companies table.grid,
+  #pending table.grid {
+    min-width: 640px;
+  }
+}
 </style>
 <div class="page-head">
   <div>
@@ -216,7 +271,7 @@ tr[data-sms-company][hidden] { display: none !important; }
               <td><?= (int) ($o['qty'] ?? 0) ?></td>
               <td><?= h(money((float) ($o['amount_ugx'] ?? 0), 'UGX')) ?></td>
               <td><code><?= h((string) ($o['merchant_ref'] ?? '')) ?></code></td>
-              <td>
+              <td class="row-actions">
                 <form method="post" class="actions" style="margin:0;gap:6px;flex-wrap:wrap">
                   <?= csrf_field() ?>
                   <input type="hidden" name="action" value="confirm_phone">
