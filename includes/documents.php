@@ -786,7 +786,9 @@ function apply_posted_party(int $partyId): void
 
 function apply_efris_mark(int $id, string $number, string $date, $grand): void
 {
-    // EFRIS marks are no longer printed on documents.
+    // Legacy hook. Live fiscalisation is gated by company_efris_enabled()
+    // and will write efris_fdn / efris_verification via document_efris_store_marks().
+    unset($id, $number, $date, $grand);
 }
 
 /**

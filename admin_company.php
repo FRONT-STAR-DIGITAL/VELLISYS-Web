@@ -195,6 +195,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             redirect('admin_company.php?id=' . $id . '#sms-credits');
         }
     }
+    if ($action === 'efris') {
+        $enabled = !empty($_POST['efris_enabled']);
+        $done = company_efris_admin_save($id, $enabled);
+        if (empty($done['ok'])) {
+            $error = (string) ($done['error'] ?? 'Could not save EFRIS setting.');
+        } else {
+            flash('EFRIS ' . (!empty($done['enabled']) ? 'enabled' : 'disabled') . ' for this desk.');
+            redirect('admin_company.php?id=' . $id . '#efris');
+        }
+    }
     if ($action === 'branding') {
         $color = parse_hex_color(post('brand_color'), '#82B440');
         $accent = parse_hex_color(post('brand_accent'), '#C6A15B');
@@ -1057,6 +1067,33 @@ $locUgRegion = in_array($locRegion, uganda_regions(), true) ? $locRegion : '';
   </div>
   <div class="actions" style="padding:0 22px 22px">
     <button class="btn" type="submit"><?= icon('check') ?>Save SMS credits</button>
+  </div>
+</form>
+
+<form class="card form-wide" method="post" style="margin-top:16px" id="efris">
+  <?= csrf_field() ?>
+  <input type="hidden" name="id" value="<?= $id ?>">
+  <input type="hidden" name="action" value="efris">
+  <div class="card-head"><h2><?= icon('hash', 16) ?>EFRIS</h2></div>
+  <div class="form-grid" style="padding:0 22px">
+    <div>
+      <label class="check" style="margin-top:22px">
+        <input type="checkbox" name="efris_enabled" value="1" <?= function_exists('company_efris_enabled') && company_efris_enabled($company) ? 'checked' : '' ?>>
+        Enable EFRIS for this desk
+      </label>
+      <p class="hint">
+        Super admin only. Off for every company until you tick this.
+        When on, eligible invoices and sale receipts show an EFRIS panel (FDN / verification when present).
+        Live URA fiscalise is not connected yet — do not enable for production desks until that link is ready.
+      </p>
+    </div>
+    <div>
+      <label for="efris_status">Status</label>
+      <input id="efris_status" value="<?= function_exists('company_efris_enabled') && company_efris_enabled($company) ? 'Enabled' : 'Disabled' ?>" readonly>
+    </div>
+  </div>
+  <div class="actions" style="padding:0 22px 22px">
+    <button class="btn" type="submit"><?= icon('check') ?>Save EFRIS</button>
   </div>
 </form>
 

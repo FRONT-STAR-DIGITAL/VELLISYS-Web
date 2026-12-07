@@ -69,4 +69,10 @@ $pdfName = document_download_filename($doc);
   </div>
 </div>
 
+<?php
+if (function_exists('render_document_efris_panel')) {
+    render_document_efris_panel($doc);
+}
+?>
+
 <?php layout_end(); ?>

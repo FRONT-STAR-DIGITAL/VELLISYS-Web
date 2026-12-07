@@ -78,6 +78,39 @@ function folio_ensure_wholesale_prices(mysqli $db): void
 }
 
 /** Per-company SMS credits on the shared EgoSMS pool (manual desk send only). */
+/**
+ * EFRIS opt-in per desk. Default 0 — only super admin enables it.
+ * Document FDN / verification columns live on documents (schema + ensure below).
+ */
+function folio_ensure_company_efris(mysqli $db): void
+{
+    static $ready = false;
+    if ($ready) {
+        return;
+    }
+    $ready = true;
+    if (!db_has_column($db, 'companies', 'efris_enabled')) {
+        @$db->query('ALTER TABLE companies ADD COLUMN efris_enabled TINYINT(1) NOT NULL DEFAULT 0');
+        db_has_column($db, 'companies', 'efris_enabled', true);
+    }
+    // Ensure document mark columns exist even on older DBs that predate schema.sql.
+    $docsOk = @$db->query("SHOW TABLES LIKE 'documents'");
+    if ($docsOk && $docsOk->num_rows > 0) {
+        if (!db_has_column($db, 'documents', 'efris_fdn')) {
+            @$db->query('ALTER TABLE documents ADD COLUMN efris_fdn VARCHAR(40) DEFAULT NULL');
+            db_has_column($db, 'documents', 'efris_fdn', true);
+        }
+        if (!db_has_column($db, 'documents', 'efris_verification')) {
+            @$db->query('ALTER TABLE documents ADD COLUMN efris_verification VARCHAR(16) DEFAULT NULL');
+            db_has_column($db, 'documents', 'efris_verification', true);
+        }
+        if (!db_has_column($db, 'documents', 'efris_payload')) {
+            @$db->query('ALTER TABLE documents ADD COLUMN efris_payload TEXT');
+            db_has_column($db, 'documents', 'efris_payload', true);
+        }
+    }
+}
+
 function folio_ensure_company_sms_credits(mysqli $db): void
 {
     static $ready = false;
@@ -1993,6 +2026,7 @@ function folio_migrate(mysqli $db): void
     folio_ensure_platform_alert_company($db);
     folio_ensure_company_sms_credits($db);
     // company_sms_orders lives inside folio_ensure_company_sms_credits (stamp 90).
+    folio_ensure_company_efris($db);
     folio_ensure_wholesale_prices($db);
 
     $tables = $db->query("SHOW TABLES LIKE 'users'");

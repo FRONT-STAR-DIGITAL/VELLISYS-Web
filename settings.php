@@ -466,6 +466,16 @@ layout_start('Settings', $user);
         </div>
       <?php endif; ?>
 
+      <?php if ($financeCo && function_exists('company_efris_enabled') && company_efris_enabled($financeCo)): ?>
+        <div class="account-chip" style="margin:12px 0" id="efris">
+          <?= icon('hash', 22) ?>
+          <div>
+            <strong>EFRIS</strong>
+            <span>Enabled by Vellisys · fiscal marks show on eligible invoices and sale receipts</span>
+          </div>
+        </div>
+      <?php endif; ?>
+
       <?php if ($isTestingDesk): ?>
         <div class="finance-metrics">
           <div>
