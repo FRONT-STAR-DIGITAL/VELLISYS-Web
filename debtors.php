@@ -95,7 +95,13 @@ layout_start('Debtors', $user);
                   }
               }
               if ($remindDoc) {
-                  render_remind_button($remindDoc, true);
+                  if (function_exists('company_sms_enabled') && company_sms_enabled()
+                      && (!function_exists('user_can_send_sms') || user_can_send_sms())
+                      && function_exists('render_company_sms_button')) {
+                      render_company_sms_button($remindDoc, null, true);
+                  } else {
+                      render_remind_button($remindDoc, true);
+                  }
               }
             ?>
           </td>

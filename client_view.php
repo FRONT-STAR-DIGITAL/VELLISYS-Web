@@ -102,7 +102,7 @@ layout_start($party['name'], $user);
         $smsKind = $owed > 0.009 ? 'payment' : 'balance';
         $smsHref = company_sms_href($id, $payInvoice ? (int) $payInvoice['id'] : null, $smsKind);
       ?>
-      <a class="btn ghost" href="<?= h($smsHref) ?>" title="<?= $smsCredits > 0 ? h($smsCredits . ' SMS left') : 'No SMS credits left' ?>"><?= icon('phone', 16) ?>Send SMS<?php if ($smsCredits >= 0): ?> <span class="mono">(<?= (int) $smsCredits ?>)</span><?php endif; ?></a>
+      <a class="btn ghost" href="<?= h($smsHref) ?>" title="<?= $smsCredits > 0 ? h($smsCredits . ' SMS left') : 'No SMS credits left' ?>"><?= icon('mail', 16) ?>Send SMS<?php if ($smsCredits >= 0): ?> <span class="mono">(<?= (int) $smsCredits ?>)</span><?php endif; ?></a>
     <?php endif; ?>
     <?php if (party_status($party) !== 'deleted'): ?>
       <form method="post" action="<?= h(url('client_action.php')) ?>">

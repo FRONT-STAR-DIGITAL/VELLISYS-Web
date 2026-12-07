@@ -4418,21 +4418,18 @@ function document_remind_href(array $doc): string
 
 function render_remind_button(array $doc, bool $labeled = true): void
 {
+    // When desk SMS is on, document toolbars use render_company_sms_button
+    // (envelope) on every row - avoid a second phone/SMS control here.
+    $smsOn = function_exists('company_sms_enabled') && company_sms_enabled()
+        && (!function_exists('user_can_send_sms') || user_can_send_sms());
+    if ($smsOn) {
+        return;
+    }
     $href = document_remind_href($doc);
     if ($href === '') {
         return;
     }
     $cls = $labeled ? 'btn ghost sm' : 'btn ghost sm icon-only';
-    $smsOn = function_exists('company_sms_enabled') && company_sms_enabled()
-        && (!function_exists('user_can_send_sms') || user_can_send_sms());
-    if ($smsOn) {
-        $credits = function_exists('company_sms_credits') ? company_sms_credits() : 0;
-        $title = $credits > 0 ? ('Send SMS (' . $credits . ' left)') : 'Send SMS (no credits left)';
-        ?>
-      <a class="<?= h($cls) ?>" href="<?= h($href) ?>" title="<?= h($title) ?>" aria-label="<?= h($title) ?>"><?= icon('phone', 15) ?><?php if ($labeled): ?> SMS<?php endif; ?></a>
-        <?php
-        return;
-    }
     ?>
       <a class="<?= h($cls) ?>" href="<?= h($href) ?>" title="Remind on WhatsApp" aria-label="Remind on WhatsApp"><?= icon('whatsapp', 15) ?><?php if ($labeled): ?> Remind<?php endif; ?></a>
     <?php
@@ -4476,6 +4473,7 @@ function render_doc_actions(array $doc, bool $labeled = false, bool $includeRemi
           title="Share on WhatsApp"
           aria-label="Share on WhatsApp"
         ><?= icon('whatsapp', 15) ?><?php if ($labeled): ?> WhatsApp<?php endif; ?></a>
+        <?php if (function_exists('render_company_sms_button')) { render_company_sms_button($doc, null, $labeled); } ?>
         <?php if ($kind === 'quotation'): ?>
           <form method="post" action="<?= h(url('document_action.php')) ?>">
             <?= csrf_field() ?>

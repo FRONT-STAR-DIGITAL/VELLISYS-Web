@@ -1107,11 +1107,9 @@ function render_company_sms_button(?array $doc = null, ?array $party = null, boo
     }
     $docId = (int) ($doc['id'] ?? 0);
     $partyId = (int) ($party['id'] ?? ($doc['party_id'] ?? 0));
+    // Show on every document/party row when SMS is enabled; company_sms.php
+    // surfaces a clear error if the party or phone is missing.
     if ($docId < 1 && $partyId < 1) {
-        return;
-    }
-    // Prefer document context for amount; skip non-debtor docs when given.
-    if ($doc && function_exists('document_is_open_debtor') && !document_is_open_debtor($doc) && $partyId < 1) {
         return;
     }
     $kind = 'balance';
@@ -1130,7 +1128,7 @@ function render_company_sms_button(?array $doc = null, ?array $party = null, boo
         ? ('Send SMS (' . $credits . ' left)')
         : 'Send SMS (no credits left)';
     ?>
-      <a class="<?= h($cls) ?>" href="<?= h($href) ?>" title="<?= h($title) ?>" aria-label="<?= h($title) ?>"><?= icon('phone', 15) ?><?php if ($labeled): ?> SMS<?php endif; ?></a>
+      <a class="<?= h($cls) ?>" href="<?= h($href) ?>" title="<?= h($title) ?>" aria-label="<?= h($title) ?>"><?= icon('mail', 15) ?><?php if ($labeled): ?> SMS<?php endif; ?></a>
     <?php
 }
 
