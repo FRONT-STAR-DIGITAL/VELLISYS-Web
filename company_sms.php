@@ -24,7 +24,14 @@ if ($hubMode) {
     $credits = company_sms_credits($company);
     $unit = company_sms_unit_price();
     $brand = company_sms_brand_name($company);
-    $log = company_sms_log_rows($cid, 40);
+    $logPeriod = strtolower(trim((string) ($_GET['range'] ?? 'all')));
+    if (!in_array($logPeriod, ['all', 'this_week', 'this_month'], true)) {
+        $logPeriod = 'all';
+    }
+    [$logFrom, $logTo] = company_sms_log_period_bounds($logPeriod);
+    $logCounts = company_sms_log_counts($cid);
+    $logLimit = $logPeriod === 'all' ? 80 : 200;
+    $log = company_sms_log_rows($cid, $logLimit, $logFrom, $logTo);
     $composePhone = trim((string) post('to_phone'));
     $composeBody = trim((string) post('message'));
     $previewPrefix = $brand . ': ';
@@ -61,8 +68,198 @@ if ($hubMode) {
     }
 
     layout_start('SMS', $user);
+    $logChips = [
+        'this_week' => 'This week',
+        'this_month' => 'This month',
+        'all' => 'All',
+    ];
     ?>
-<div class="page-head">
+<style>
+.sms-hub-compose-form { padding: 0 22px 22px; }
+.sms-hub-actions { margin-top: 16px; }
+.sms-log-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 0 22px 12px;
+}
+.sms-log-filters .chip { gap: 8px; min-height: 36px; padding: 6px 12px; }
+.sms-log-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.5rem;
+  height: 1.35rem;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--brand) 12%, #fff);
+  color: var(--brand-ink, #08143a);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+}
+.sms-log-filters .chip.is-on .sms-log-count {
+  background: color-mix(in srgb, #fff 22%, transparent);
+  color: var(--on-brand, #fff);
+}
+.sms-log-empty { padding: 0 22px 22px; margin: 0; }
+.sms-log-table-wrap { padding: 0 0 8px; }
+table.grid.sms-log-table td.sms-log-msg {
+  max-width: 22rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+table.grid.sms-log-table td.row-actions {
+  max-width: none;
+  overflow: visible;
+  text-overflow: unset;
+  white-space: nowrap;
+}
+.sms-log-cards { display: none; }
+.sms-log-card {
+  display: grid;
+  gap: 8px;
+  padding: 14px 12px;
+  border-bottom: 1px solid var(--line);
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+.sms-log-card:last-child { border-bottom: 0; }
+.sms-log-card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+  min-width: 0;
+}
+.sms-log-card-when {
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.sms-log-card-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  align-items: baseline;
+  min-width: 0;
+  font-size: 13px;
+}
+.sms-log-card-kind { font-weight: 700; }
+.sms-log-card-to {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  color: var(--muted);
+}
+.sms-log-card-body {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  color: var(--ink);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.sms-log-card-actions { margin: 0; }
+.sms-log-modal[hidden] { display: none !important; }
+.sms-log-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: grid;
+  place-items: center;
+  padding: 18px 14px;
+  background: rgba(8, 20, 58, .45);
+  box-sizing: border-box;
+}
+.sms-log-modal-card {
+  width: min(520px, 100%);
+  max-height: min(86vh, 640px);
+  overflow: auto;
+  -webkit-overflow-scrolling: touch;
+  background: #fff;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  box-shadow: 0 18px 48px rgba(8, 20, 58, .22);
+  padding: 18px 18px 16px;
+  box-sizing: border-box;
+}
+.sms-log-modal-card h3 {
+  margin: 0 0 6px;
+  font-size: 18px;
+  line-height: 1.25;
+}
+.sms-log-modal-meta {
+  margin: 0 0 12px;
+  font-size: 12.5px;
+  color: var(--muted);
+  line-height: 1.45;
+}
+.sms-log-modal-body {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  font-size: 14.5px;
+  line-height: 1.45;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: #f5f7fc;
+  border: 1px solid var(--line);
+}
+.sms-log-modal-actions {
+  margin-top: 14px;
+  display: flex;
+  justify-content: flex-end;
+}
+@media (max-width: 720px) {
+  .page-head.sms-hub .lede { font-size: 13px; }
+  .sms-hub-compose-form,
+  .sms-log-filters,
+  .sms-log-empty { padding-left: 12px; padding-right: 12px; }
+  .card.sms-hub > .card-head { padding-left: 12px; padding-right: 12px; }
+  .card.sms-hub.form-wide { padding-left: 0; padding-right: 0; }
+  .sms-hub-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .sms-hub-actions .btn {
+    flex: 1 1 auto;
+    min-height: 44px;
+    justify-content: center;
+  }
+  .sms-log-filters {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    padding-bottom: 4px;
+  }
+  .sms-log-filters .chip {
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+  .sms-log-table-wrap { display: none; }
+  .sms-log-cards {
+    display: block;
+    padding: 0 0 8px;
+    max-width: 100%;
+    min-width: 0;
+  }
+  .sms-log-card-actions .btn {
+    min-height: 40px;
+  }
+}
+body.sms-log-modal-open { overflow: hidden; }
+</style>
+<div class="page-head sms-hub">
   <div>
     <h1><?= icon('phone') ?>SMS</h1>
     <p class="lede">
@@ -79,22 +276,24 @@ if ($hubMode) {
 </div>
 
 <?php if (!$enabled): ?>
-  <div class="card form-wide" style="margin-bottom:16px">
-    <p class="flash flash-err" style="margin:0">
-      <?= icon('alert', 16) ?>
-      SMS is not enabled on this desk yet. Load credits to turn it on - then send from clients, debtors, or compose below.
-    </p>
-    <?php if (is_desk_admin()): ?>
-      <div class="actions" style="margin-top:14px">
-        <a class="btn" href="<?= h(url('company_sms_buy.php')) ?>"><?= icon('wallet') ?>Load SMS now</a>
-      </div>
-    <?php endif; ?>
+  <div class="card form-wide sms-hub" style="margin-bottom:16px">
+    <div class="sms-hub-compose-form" style="padding-top:14px">
+      <p class="flash flash-err" style="margin:0">
+        <?= icon('alert', 16) ?>
+        SMS is not enabled on this desk yet. Load credits to turn it on - then send from clients, debtors, or compose below.
+      </p>
+      <?php if (is_desk_admin()): ?>
+        <div class="actions sms-hub-actions">
+          <a class="btn" href="<?= h(url('company_sms_buy.php')) ?>"><?= icon('wallet') ?>Load SMS now</a>
+        </div>
+      <?php endif; ?>
+    </div>
   </div>
 <?php endif; ?>
 
-<div class="card form-wide" style="margin-bottom:16px">
+<div class="card form-wide sms-hub" style="margin-bottom:16px">
   <div class="card-head"><h2><?= icon('send', 16) ?>Custom compose</h2></div>
-  <form method="post" style="padding:0 22px 22px">
+  <form method="post" class="sms-hub-compose-form">
     <?= csrf_field() ?>
     <input type="hidden" name="action" value="compose">
     <p class="hint" style="margin:0 0 12px">
@@ -114,7 +313,7 @@ if ($hubMode) {
     <?php if ($enabled && $credits < 1): ?>
       <p class="flash flash-err" style="margin:12px 0 0"><?= icon('alert', 16) ?>No credits left. Load SMS to keep sending.</p>
     <?php endif; ?>
-    <div class="actions" style="margin-top:16px">
+    <div class="actions sms-hub-actions">
       <button class="btn" type="submit" <?= (!$enabled || $credits < 1) ? 'disabled' : '' ?>><?= icon('send') ?>Send SMS</button>
       <?php if (is_desk_admin()): ?>
         <a class="btn ghost" href="<?= h(url('company_sms_buy.php')) ?>"><?= icon('wallet', 16) ?>Load SMS</a>
@@ -123,13 +322,30 @@ if ($hubMode) {
   </form>
 </div>
 
-<div class="card form-wide">
+<div class="card form-wide sms-hub" id="sent">
   <div class="card-head"><h2><?= icon('clock', 16) ?>Sent log</h2></div>
+  <div class="sms-log-filters" role="navigation" aria-label="Sent log period">
+    <?php foreach ($logChips as $key => $label):
+        $href = url('company_sms.php?range=' . $key . '#sent');
+        $count = (int) ($logCounts[$key] ?? 0);
+        ?>
+      <a class="chip<?= $logPeriod === $key ? ' is-on' : '' ?>" href="<?= h($href) ?>">
+        <?= h($label) ?>
+        <span class="sms-log-count"><?= $count ?></span>
+      </a>
+    <?php endforeach; ?>
+  </div>
   <?php if (!$log): ?>
-    <p class="hint" style="padding:0 22px 22px;margin:0">No desk SMS sent yet. Remind from a client or open invoice, or compose above.</p>
+    <p class="hint sms-log-empty">
+      <?php if (($logCounts['all'] ?? 0) < 1): ?>
+        No desk SMS sent yet. Remind from a client or open invoice, or compose above.
+      <?php else: ?>
+        No SMS in this period. Try All or another range.
+      <?php endif; ?>
+    </p>
   <?php else: ?>
-    <div class="table-scroll" style="padding:0 0 8px">
-      <table class="grid">
+    <div class="table-scroll sms-log-table-wrap">
+      <table class="grid sms-log-table">
         <thead>
           <tr>
             <th>When</th>
@@ -137,6 +353,7 @@ if ($hubMode) {
             <th>To</th>
             <th>Status</th>
             <th>Message</th>
+            <th></th>
           </tr>
         </thead>
         <tbody>
@@ -148,19 +365,85 @@ if ($hubMode) {
               }
               $kind = (string) ($row['kind'] ?? '');
               $kindLabel = $kind === 'custom' ? 'Custom' : (company_sms_template_labels()[$kind] ?? $kind);
+              $status = (string) ($row['status'] ?? '');
+              $body = (string) ($row['body'] ?? '');
+              $statusClass = $status === 'sent' ? 'ok' : ($status === 'failed' ? 'bad' : '');
               ?>
             <tr>
-              <td><?= h($when !== '' ? $when : '-') ?></td>
+              <td class="date-cell"><?= h($when !== '' ? $when : '-') ?></td>
               <td><?= h($kindLabel) ?></td>
               <td><?= h($phoneDisp !== '' ? $phoneDisp : '-') ?></td>
-              <td><?= h((string) ($row['status'] ?? '')) ?></td>
-              <td><?= h((string) ($row['body'] ?? '')) ?></td>
+              <td><?php if ($status !== ''): ?><span class="pill<?= $statusClass !== '' ? ' ' . h($statusClass) : '' ?>"><?= h($status) ?></span><?php else: ?>-<?php endif; ?></td>
+              <td class="sms-log-msg" title="<?= h($body) ?>"><?= h($body) ?></td>
+              <td class="row-actions">
+                <button
+                  class="btn ghost sm"
+                  type="button"
+                  data-sms-view
+                  data-when="<?= h($when) ?>"
+                  data-kind="<?= h($kindLabel) ?>"
+                  data-to="<?= h($phoneDisp) ?>"
+                  data-status="<?= h($status) ?>"
+                  data-body="<?= h($body) ?>"
+                ><?= icon('eye', 14) ?>View</button>
+              </td>
             </tr>
           <?php endforeach; ?>
         </tbody>
       </table>
     </div>
+    <div class="sms-log-cards">
+      <?php foreach ($log as $row):
+          $when = trim((string) ($row['created_at'] ?? ''));
+          $phoneDisp = (string) ($row['phone'] ?? '');
+          if ($phoneDisp !== '' && function_exists('phone_format_international')) {
+              $phoneDisp = phone_format_international($phoneDisp);
+          }
+          $kind = (string) ($row['kind'] ?? '');
+          $kindLabel = $kind === 'custom' ? 'Custom' : (company_sms_template_labels()[$kind] ?? $kind);
+          $status = (string) ($row['status'] ?? '');
+          $body = (string) ($row['body'] ?? '');
+          $statusClass = $status === 'sent' ? 'ok' : ($status === 'failed' ? 'bad' : '');
+          ?>
+        <article class="sms-log-card">
+          <div class="sms-log-card-meta">
+            <span class="sms-log-card-when"><?= h($when !== '' ? $when : '-') ?></span>
+            <?php if ($status !== ''): ?>
+              <span class="pill<?= $statusClass !== '' ? ' ' . h($statusClass) : '' ?>"><?= h($status) ?></span>
+            <?php endif; ?>
+          </div>
+          <div class="sms-log-card-line">
+            <span class="sms-log-card-kind"><?= h($kindLabel) ?></span>
+            <span class="sms-log-card-to"><?= h($phoneDisp !== '' ? $phoneDisp : '-') ?></span>
+          </div>
+          <p class="sms-log-card-body"><?= h($body !== '' ? $body : '—') ?></p>
+          <div class="actions sms-log-card-actions">
+            <button
+              class="btn ghost sm"
+              type="button"
+              data-sms-view
+              data-when="<?= h($when) ?>"
+              data-kind="<?= h($kindLabel) ?>"
+              data-to="<?= h($phoneDisp) ?>"
+              data-status="<?= h($status) ?>"
+              data-body="<?= h($body) ?>"
+            ><?= icon('eye', 14) ?>View</button>
+          </div>
+        </article>
+      <?php endforeach; ?>
+    </div>
   <?php endif; ?>
+</div>
+
+<div class="sms-log-modal" id="sms-log-modal" hidden>
+  <div class="sms-log-modal-card" role="dialog" aria-modal="true" aria-labelledby="sms-log-modal-title">
+    <h3 id="sms-log-modal-title">SMS message</h3>
+    <p class="sms-log-modal-meta" id="sms-log-modal-meta"></p>
+    <pre class="sms-log-modal-body" id="sms-log-modal-body"></pre>
+    <div class="sms-log-modal-actions">
+      <button class="btn" type="button" data-sms-view-close>Close</button>
+    </div>
+  </div>
 </div>
 <script>
 (function () {
@@ -182,6 +465,54 @@ if ($hubMode) {
     msg.addEventListener('input', tick);
     tick();
   }
+
+  var modal = document.getElementById('sms-log-modal');
+  var metaEl = document.getElementById('sms-log-modal-meta');
+  var bodyEl = document.getElementById('sms-log-modal-body');
+  function closeModal() {
+    if (!modal) return;
+    modal.hidden = true;
+    document.body.classList.remove('sms-log-modal-open');
+  }
+  function openModal(btn) {
+    if (!modal || !metaEl || !bodyEl || !btn) return;
+    var when = btn.getAttribute('data-when') || '';
+    var kind = btn.getAttribute('data-kind') || '';
+    var to = btn.getAttribute('data-to') || '';
+    var status = btn.getAttribute('data-status') || '';
+    var bits = [];
+    if (when) bits.push(when);
+    if (kind) bits.push(kind);
+    if (to) bits.push('To ' + to);
+    if (status) bits.push(status);
+    metaEl.textContent = bits.join(' · ');
+    bodyEl.textContent = btn.getAttribute('data-body') || '';
+    modal.hidden = false;
+    document.body.classList.add('sms-log-modal-open');
+    var closeBtn = modal.querySelector('[data-sms-view-close]');
+    if (closeBtn) closeBtn.focus();
+  }
+  document.addEventListener('click', function (e) {
+    var t = e.target;
+    if (!t || !t.closest) return;
+    var open = t.closest('[data-sms-view]');
+    if (open) {
+      e.preventDefault();
+      openModal(open);
+      return;
+    }
+    if (t.closest('[data-sms-view-close]')) {
+      e.preventDefault();
+      closeModal();
+      return;
+    }
+    if (t === modal) {
+      closeModal();
+    }
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && modal && !modal.hidden) closeModal();
+  });
 })();
 </script>
     <?php

@@ -1677,16 +1677,88 @@ function company_sms_admin_company_rows(int $limit = 500): array
 }
 
 /**
+ * Date bounds for desk SMS sent-log chips (empty = all time).
+ *
+ * @return array{0:string,1:string} [from Y-m-d, to Y-m-d]
+ */
+function company_sms_log_period_bounds(string $preset): array
+{
+    $preset = strtolower(trim($preset));
+    $today = function_exists('today') ? today() : date('Y-m-d');
+    if ($preset === 'this_week') {
+        return [date('Y-m-d', strtotime('monday this week')), $today];
+    }
+    if ($preset === 'this_month') {
+        return [date('Y-m-01'), $today];
+    }
+    return ['', ''];
+}
+
+/**
+ * Counts on company_sms_log for the desk (not capped by the list limit).
+ *
+ * @return array{all:int,this_week:int,this_month:int}
+ */
+function company_sms_log_counts(int $companyId): array
+{
+    $out = ['all' => 0, 'this_week' => 0, 'this_month' => 0];
+    if ($companyId < 1) {
+        return $out;
+    }
+    try {
+        $all = db_one(
+            'SELECT COUNT(*) AS n FROM company_sms_log WHERE company_id = ?',
+            'i',
+            [$companyId]
+        );
+        $out['all'] = (int) ($all['n'] ?? 0);
+
+        [$weekFrom, $weekTo] = company_sms_log_period_bounds('this_week');
+        $week = db_one(
+            'SELECT COUNT(*) AS n FROM company_sms_log
+             WHERE company_id = ? AND DATE(created_at) >= ? AND DATE(created_at) <= ?',
+            'iss',
+            [$companyId, $weekFrom, $weekTo]
+        );
+        $out['this_week'] = (int) ($week['n'] ?? 0);
+
+        [$monthFrom, $monthTo] = company_sms_log_period_bounds('this_month');
+        $month = db_one(
+            'SELECT COUNT(*) AS n FROM company_sms_log
+             WHERE company_id = ? AND DATE(created_at) >= ? AND DATE(created_at) <= ?',
+            'iss',
+            [$companyId, $monthFrom, $monthTo]
+        );
+        $out['this_month'] = (int) ($month['n'] ?? 0);
+    } catch (Throwable $e) {
+        // Log table may be missing on a fresh install.
+    }
+    return $out;
+}
+
+/**
  * @return list<array<string,mixed>>
  */
-function company_sms_log_rows(int $companyId, int $limit = 40): array
+function company_sms_log_rows(int $companyId, int $limit = 40, string $from = '', string $to = ''): array
 {
     if ($companyId < 1) {
         return [];
     }
+    $limit = (int) max(1, min(200, $limit));
+    $from = trim($from);
+    $to = trim($to);
     try {
+        if ($from !== '' && $to !== '') {
+            return db_all(
+                'SELECT * FROM company_sms_log
+                 WHERE company_id = ? AND DATE(created_at) >= ? AND DATE(created_at) <= ?
+                 ORDER BY id DESC LIMIT ' . $limit,
+                'iss',
+                [$companyId, $from, $to]
+            );
+        }
         return db_all(
-            'SELECT * FROM company_sms_log WHERE company_id = ? ORDER BY id DESC LIMIT ' . (int) max(1, min(200, $limit)),
+            'SELECT * FROM company_sms_log WHERE company_id = ? ORDER BY id DESC LIMIT ' . $limit,
             'i',
             [$companyId]
         );
