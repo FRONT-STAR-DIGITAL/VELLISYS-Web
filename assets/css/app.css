@@ -8009,7 +8009,6 @@ body.has-upload-progress .app-tabbar {
 }
 .admin-body #testing .table-scroll,
 .admin-body #live .table-scroll,
-.admin-body #companies .table-scroll,
 .admin-body #pending .table-scroll {
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
@@ -8019,23 +8018,29 @@ body.has-upload-progress .app-tabbar {
 }
 .admin-body #testing .testing-companies-table,
 .admin-body #live table.grid,
-.admin-body #companies table.grid,
 .admin-body #pending table.grid {
   width: max-content;
   min-width: 100%;
 }
-/* Company SMS + platform SMS sent log: keep wide enough for phone pan. */
-.admin-body #companies table.grid,
+/* Platform SMS sent log + pending MM table: keep wide enough for phone pan. */
 .admin-body #pending table.grid,
 .admin-body #sent table.grid {
   max-width: none;
 }
-.admin-body #companies table.grid td.row-actions,
 .admin-body #pending table.grid td.row-actions {
   overflow: visible;
   max-width: none;
   text-overflow: unset;
   white-space: nowrap;
+}
+/* Company SMS admin: stacked cards on phones (see admin_company_sms.php). */
+.admin-body #companies .sms-co-stack {
+  max-width: 100%;
+  min-width: 0;
+}
+.admin-body #companies .sms-co-card {
+  max-width: 100%;
+  min-width: 0;
 }
 .testing-companies-table td.row-actions,
 .testing-companies-table th:last-child {
