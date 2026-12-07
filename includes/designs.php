@@ -14,6 +14,11 @@ function sheet_data(array $brand, array $doc): array
             }
         }
     }
+    // Allocation payments that only stored "Payment on …" show the referred
+    // invoice/sale lines on every template (view, print, PDF).
+    if (function_exists('document_with_referred_contents')) {
+        $doc = document_with_referred_contents($doc);
+    }
     $items = $doc['items'] ?? [];
     $net = doc_subtotal($items);
     $vat = doc_vat($items, (float) ($doc['vat_rate'] ?? 0));
@@ -2079,17 +2084,16 @@ function render_sheet_thermal(array $d): void
     $heading = $isTill ? 'Receipt' : (string) $d['heading'];
     $slip = $doc;
     if ($kind === 'receipt') {
-        $relatedId = (int) ($doc['related_id'] ?? 0);
-        if ($relatedId > 0) {
-            $inv = load_document($relatedId);
-            if ($inv && ($inv['kind'] ?? '') === 'invoice' && !empty($inv['items'])) {
-                $slip = $inv;
-                $d['net'] = doc_subtotal($inv['items']);
-                $d['vat'] = doc_vat($inv['items'], (float) ($inv['vat_rate'] ?? 0));
-                $d['total'] = $d['net'] + $d['vat'];
-                $d['show_vat'] = doc_shows_vat($inv);
-                $d['cur'] = doc_currency($inv);
-            }
+        $src = function_exists('receipt_referred_source_document')
+            ? receipt_referred_source_document($doc)
+            : null;
+        if ($src && !empty($src['items'])) {
+            $slip = $src;
+            $d['net'] = doc_subtotal($src['items']);
+            $d['vat'] = doc_vat($src['items'], (float) ($src['vat_rate'] ?? 0));
+            $d['total'] = $d['net'] + $d['vat'];
+            $d['show_vat'] = doc_shows_vat($src);
+            $d['cur'] = doc_currency($src);
         }
     }
     $paid = (float) ($doc['kind'] === 'receipt'
@@ -2199,17 +2203,16 @@ function render_sheet_thermal_minimal(array $d): void
     $heading = $isTill ? 'Receipt' : (string) $d['heading'];
     $slip = $doc;
     if ($kind === 'receipt') {
-        $relatedId = (int) ($doc['related_id'] ?? 0);
-        if ($relatedId > 0) {
-            $inv = load_document($relatedId);
-            if ($inv && ($inv['kind'] ?? '') === 'invoice' && !empty($inv['items'])) {
-                $slip = $inv;
-                $d['net'] = doc_subtotal($inv['items']);
-                $d['vat'] = doc_vat($inv['items'], (float) ($inv['vat_rate'] ?? 0));
-                $d['total'] = $d['net'] + $d['vat'];
-                $d['show_vat'] = doc_shows_vat($inv);
-                $d['cur'] = doc_currency($inv);
-            }
+        $src = function_exists('receipt_referred_source_document')
+            ? receipt_referred_source_document($doc)
+            : null;
+        if ($src && !empty($src['items'])) {
+            $slip = $src;
+            $d['net'] = doc_subtotal($src['items']);
+            $d['vat'] = doc_vat($src['items'], (float) ($src['vat_rate'] ?? 0));
+            $d['total'] = $d['net'] + $d['vat'];
+            $d['show_vat'] = doc_shows_vat($src);
+            $d['cur'] = doc_currency($src);
         }
     }
     $paid = (float) ($doc['kind'] === 'receipt'

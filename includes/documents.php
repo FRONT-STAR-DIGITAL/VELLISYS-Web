@@ -1173,7 +1173,11 @@ function create_document(array $data): int
     if ($kind === 'receipt') {
         $hasSaleLines = false;
         foreach ((array) $items as $it) {
-            if (trim((string) ($it['item_name'] ?? '')) !== '') {
+            if (!is_array($it)) {
+                continue;
+            }
+            // Description-only catalogue lines still count as sale content.
+            if (trim((string) ($it['item_name'] ?? '')) !== '' || trim((string) ($it['description'] ?? '')) !== '') {
                 $hasSaleLines = true;
                 break;
             }
@@ -1181,19 +1185,35 @@ function create_document(array $data): int
         if ($related) {
             // Payment against an invoice/sale: Amount received is cash taken.
             if (!$alloc || $alloc <= 0) {
-                $alloc = $hasSaleLines ? doc_subtotal($items) : 0.0;
+                $alloc = ($hasSaleLines && !document_items_are_payment_stub($items))
+                    ? doc_subtotal($items)
+                    : 0.0;
             }
             $alloc = cap_receipt_allocation(max(0.0, (float) $alloc), $related);
-            if (!$hasSaleLines && $alloc > 0) {
-                $label = 'Payment received';
-                $inv = db_one('SELECT number FROM documents WHERE id = ? AND company_id = ?', 'ii', [$related, $cid]);
-                if ($inv) {
-                    $label = 'Payment on ' . $inv['number'];
+            // Prefer the referred document's goods over a bare "Payment on …" stub
+            // so print/PDF shows what was paid for.
+            if (!$hasSaleLines || document_items_are_payment_stub($items)) {
+                $src = receipt_referred_source_document([
+                    'kind' => 'receipt',
+                    'related_id' => $related,
+                    'company_id' => $cid,
+                ]);
+                $cloned = $src ? document_clone_line_items($src) : [];
+                if ($cloned) {
+                    $items = $cloned;
+                    if (isset($src['vat_rate'])) {
+                        $rate = (float) $src['vat_rate'];
+                    }
+                } elseif ($alloc > 0) {
+                    $label = 'Payment received';
+                    $inv = db_one('SELECT number FROM documents WHERE id = ? AND company_id = ?', 'ii', [$related, $cid]);
+                    if ($inv) {
+                        $label = 'Payment on ' . $inv['number'];
+                    }
+                    $items = [['item_name' => 'Payment', 'description' => $label, 'qty' => 1, 'unit' => 'lot', 'rate' => $alloc, 'taxed' => 0]];
                 }
-                $items = [['item_name' => 'Payment', 'description' => $label, 'qty' => 1, 'unit' => 'lot', 'rate' => $alloc, 'taxed' => 0]];
-            } else {
-                $items = sync_receipt_payment_lines($items, (float) $alloc, $related);
             }
+            $items = sync_receipt_payment_lines($items, (float) $alloc, $related);
         } elseif ($hasSaleLines) {
             // Till / standalone sale receipt: allocated_amount is cash taken (0 = unpaid).
             $alloc = max(0.0, (float) ($alloc ?? 0));
@@ -1469,10 +1489,25 @@ function update_document(int $id, array $data): void
     }
     if ($doc['kind'] === 'receipt') {
         if (!$alloc || $alloc <= 0) {
-            $alloc = doc_subtotal($items);
+            $alloc = document_items_are_payment_stub($items) ? 0.0 : doc_subtotal($items);
         }
         $alloc = cap_receipt_allocation($alloc, $related, $id);
         if ($related) {
+            if (document_items_are_payment_stub($items)) {
+                $src = receipt_referred_source_document([
+                    'kind' => 'receipt',
+                    'related_id' => $related,
+                    'company_id' => current_company_id(),
+                    'items' => $items,
+                ]);
+                $cloned = $src ? document_clone_line_items($src) : [];
+                if ($cloned) {
+                    $items = $cloned;
+                    if (isset($src['vat_rate'])) {
+                        $rate = (float) $src['vat_rate'];
+                    }
+                }
+            }
             $items = sync_receipt_payment_lines($items, (float) $alloc, $related, $id);
         }
     } else {
@@ -3872,6 +3907,135 @@ function document_clone_line_items(array $doc): array
         ];
     }
     return $items;
+}
+
+/**
+ * True when lines are empty or only a bare Payment / Part payment / Receipt stub
+ * such as "Payment on FSD-RCT-26-007" with no sold goods listed.
+ */
+function document_items_are_payment_stub(array $items): bool
+{
+    $named = [];
+    foreach ($items as $it) {
+        if (!is_array($it)) {
+            continue;
+        }
+        $name = trim((string) ($it['item_name'] ?? ''));
+        $desc = trim((string) ($it['description'] ?? ''));
+        $extra = line_item_extra_map($it);
+        $extra = array_filter($extra, static fn ($v) => trim((string) $v) !== '');
+        if ($name === '' && $desc === '' && !$extra) {
+            continue;
+        }
+        $named[] = $it;
+    }
+    if ($named === []) {
+        return true;
+    }
+    if (count($named) !== 1) {
+        return false;
+    }
+    $line = $named[0];
+    $name = strtolower(trim((string) ($line['item_name'] ?? '')));
+    $desc = strtolower(trim((string) ($line['description'] ?? '')));
+    return $name === ''
+        || in_array($name, ['payment', 'part payment', 'receipt'], true)
+        || str_contains($desc, 'payment on')
+        || str_contains($desc, 'part payment');
+}
+
+/**
+ * Invoice or standalone sale receipt that an allocation payment points at.
+ * Walks through nested payment receipts to the goods document when needed.
+ */
+function receipt_referred_source_document(array $doc): ?array
+{
+    if (($doc['kind'] ?? '') !== 'receipt') {
+        return null;
+    }
+    $relatedId = (int) ($doc['related_id'] ?? 0);
+    if ($relatedId <= 0) {
+        return null;
+    }
+    static $cache = [];
+    $cid = (int) ($doc['company_id'] ?? 0);
+    if ($cid < 1) {
+        $cid = (int) current_company_id();
+    }
+    $key = $cid . ':' . $relatedId;
+    if (array_key_exists($key, $cache)) {
+        return $cache[$key];
+    }
+    $src = db_one('SELECT * FROM documents WHERE id = ? AND company_id = ?', 'ii', [$relatedId, $cid]);
+    if (!$src) {
+        return $cache[$key] = null;
+    }
+    $guard = 0;
+    while (
+        $src
+        && (string) ($src['kind'] ?? '') === 'receipt'
+        && (int) ($src['related_id'] ?? 0) > 0
+        && $guard < 6
+    ) {
+        $nextId = (int) $src['related_id'];
+        $src = db_one('SELECT * FROM documents WHERE id = ? AND company_id = ?', 'ii', [$nextId, $cid]);
+        $guard++;
+    }
+    if (!$src) {
+        return $cache[$key] = null;
+    }
+    $kind = (string) ($src['kind'] ?? '');
+    if ($kind !== 'invoice' && !($kind === 'receipt' && (int) ($src['related_id'] ?? 0) <= 0)) {
+        return $cache[$key] = null;
+    }
+    $src['items'] = db_all('SELECT * FROM document_items WHERE document_id = ? ORDER BY id', 'i', [(int) $src['id']]);
+    if (!$src['items']) {
+        return $cache[$key] = null;
+    }
+    return $cache[$key] = $src;
+}
+
+/**
+ * Display copy for payment receipts: swap a "Payment on …" stub for the referred
+ * invoice/sale line items. Settlement (received / amount due) stays on the payment.
+ */
+function document_with_referred_contents(array $doc): array
+{
+    if (($doc['kind'] ?? '') !== 'receipt' || (int) ($doc['related_id'] ?? 0) <= 0) {
+        return $doc;
+    }
+    $src = receipt_referred_source_document($doc);
+    if (!$src) {
+        return $doc;
+    }
+    $items = document_clone_line_items($src);
+    if (!$items) {
+        return $doc;
+    }
+    // Keep genuine edited sale lines; only replace empty / payment stubs.
+    if (!document_items_are_payment_stub($doc['items'] ?? [])) {
+        return $doc;
+    }
+    $settlement = $doc['settlement'] ?? null;
+    $paid = $doc['paid'] ?? null;
+    $balance = $doc['balance'] ?? null;
+    $invoiceBalance = $doc['invoice_balance'] ?? null;
+    $doc['items'] = $items;
+    $doc['vat_rate'] = (float) ($src['vat_rate'] ?? $doc['vat_rate'] ?? 0);
+    $doc['totals'] = document_totals($doc);
+    if ($settlement !== null) {
+        $doc['settlement'] = $settlement;
+    }
+    if ($paid !== null) {
+        $doc['paid'] = $paid;
+    }
+    if ($balance !== null) {
+        $doc['balance'] = $balance;
+    }
+    if ($invoiceBalance !== null) {
+        $doc['invoice_balance'] = $invoiceBalance;
+    }
+    return $doc;
 }
 
 function convert_quotation_to_invoice(int $quoteId): int

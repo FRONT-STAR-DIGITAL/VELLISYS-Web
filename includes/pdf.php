@@ -51,6 +51,9 @@ function vellisys_pdf_wrap(string $text, int $width): array
 
 function document_pdf_bytes(array $brand, array $doc): string
 {
+    if (function_exists('document_with_referred_contents')) {
+        $doc = document_with_referred_contents($doc);
+    }
     $w = 595.28;
     $h = 841.89;
     $m = 42.0;
