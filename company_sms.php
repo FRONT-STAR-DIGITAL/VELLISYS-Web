@@ -346,60 +346,62 @@ table.grid.sms-log-table:not(.lines):not(.lines-preview-table) td.row-actions {
   #sent.card.sms-hub {
     overflow: visible;
   }
-  /* Period chips: horizontal snap scroll + right-edge fade (not clipped mid-pill). */
+  /* Period chips: 2-column wrap — no sideways scroll / fade. */
   .sms-log-filters-wrap {
     margin: 0;
-    overflow: hidden; /* keep fade + chip pan inside the card */
+    overflow: visible;
   }
   .sms-log-filters-wrap::after {
-    content: '';
-    position: absolute;
-    top: 0;
-    right: 0;
-    bottom: 8px;
-    width: 48px;
-    pointer-events: none;
-    background: linear-gradient(to right, rgba(255, 255, 255, 0), #fff 55%);
-    z-index: 2;
+    content: none;
+    display: none;
   }
   .sms-log-filters {
-    flex-wrap: nowrap;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 8px 10px;
     width: 100%;
     max-width: 100%;
     min-width: 0;
-    overflow-x: auto;
-    overflow-y: hidden;
-    -webkit-overflow-scrolling: touch;
-    overscroll-behavior-x: contain;
-    scrollbar-width: none;
+    box-sizing: border-box;
+    overflow: visible;
     padding-top: 2px;
-    padding-bottom: 10px;
-    padding-right: 48px; /* room past last chip under the fade */
-    touch-action: pan-x;
-    scroll-snap-type: x mandatory;
-    scroll-padding-inline: 14px;
+    padding-bottom: 12px;
+    padding-left: 14px;
+    padding-right: 14px;
+    scroll-snap-type: none;
+    touch-action: manipulation;
   }
-  .sms-log-filters::-webkit-scrollbar { display: none; }
   .sms-log-filters .chip {
-    flex: 0 0 auto;
+    display: inline-flex;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+    justify-content: center;
     white-space: nowrap;
     min-height: 44px;
-    padding: 8px 14px;
-    scroll-snap-align: start;
+    padding: 8px 10px;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
-  /* From / To equal width; Apply full-width underneath. */
+  /* From / To equal width with clear gap + card inset; Apply full-width below. */
   .sms-log-range {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     align-items: end;
-    gap: 10px 12px;
+    column-gap: 12px;
+    row-gap: 12px;
     width: 100%;
     max-width: 100%;
     min-width: 0;
-    padding-bottom: 14px;
+    box-sizing: border-box;
+    padding: 0 14px 14px;
   }
   .sms-log-range .date-field {
     min-width: 0;
+    max-width: 100%;
+    width: 100%;
+    box-sizing: border-box;
     gap: 6px;
   }
   .sms-log-range .date-field > span {
@@ -412,17 +414,20 @@ table.grid.sms-log-table:not(.lines):not(.lines-preview-table) td.row-actions {
     min-width: 0;
     max-width: 100%;
     min-height: 44px;
-    padding: 10px 12px;
+    box-sizing: border-box;
+    padding: 10px 10px;
   }
   .sms-log-range input[type="date"]::-webkit-calendar-picker-indicator {
     margin: 0;
     padding: 0;
-    width: 1.1rem;
-    height: 1.1rem;
+    width: 1rem;
+    height: 1rem;
+    flex-shrink: 0;
   }
   .sms-log-range .btn {
     grid-column: 1 / -1;
     width: 100%;
+    max-width: 100%;
     min-height: 44px;
     justify-content: center;
     box-sizing: border-box;
