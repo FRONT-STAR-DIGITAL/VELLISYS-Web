@@ -287,8 +287,8 @@ table.grid.sms-log-table:not(.lines):not(.lines-preview-table) td.row-actions {
   }
   .page-head.sms-hub .lede { font-size: 13px; }
   .card.sms-hub > .card-head {
-    padding-left: 14px;
-    padding-right: 14px;
+    padding-left: 16px;
+    padding-right: 16px;
   }
   .card.sms-hub.form-wide {
     padding-left: 0;
@@ -297,8 +297,8 @@ table.grid.sms-log-table:not(.lines):not(.lines-preview-table) td.row-actions {
   .sms-hub-compose-form,
   .sms-log-filters,
   .sms-log-range {
-    padding-left: 14px;
-    padding-right: 14px;
+    padding-left: 16px;
+    padding-right: 16px;
   }
   .sms-hub-compose-form {
     display: grid;
@@ -366,8 +366,8 @@ table.grid.sms-log-table:not(.lines):not(.lines-preview-table) td.row-actions {
     overflow: visible;
     padding-top: 2px;
     padding-bottom: 12px;
-    padding-left: 14px;
-    padding-right: 14px;
+    padding-left: 16px;
+    padding-right: 16px;
     scroll-snap-type: none;
     touch-action: manipulation;
   }
@@ -395,7 +395,7 @@ table.grid.sms-log-table:not(.lines):not(.lines-preview-table) td.row-actions {
     max-width: 100%;
     min-width: 0;
     box-sizing: border-box;
-    padding: 0 14px 14px;
+    padding: 0 16px 16px;
   }
   .sms-log-range .date-field {
     min-width: 0;
@@ -435,7 +435,7 @@ table.grid.sms-log-table:not(.lines):not(.lines-preview-table) td.row-actions {
     padding: 10px 14px;
   }
   .sms-log-empty {
-    margin: 0 14px 18px;
+    margin: 0 16px 18px;
     padding: 20px 16px;
   }
   /* Table pans inside wrap only — never the page. */
