@@ -44,6 +44,8 @@ if ($hubMode) {
     $logCounts = company_sms_log_counts($cid);
     $logLimit = ($logFrom !== '' && $logTo !== '') ? 200 : 100;
     $log = company_sms_log_rows($cid, $logLimit, $logFrom, $logTo);
+    // Date inputs always show real Y-m-d values (chip range or All prefills).
+    [$formFrom, $formTo] = company_sms_log_form_dates($logPeriod, $logFrom, $logTo, $cid);
     $composePhone = trim((string) post('to_phone'));
     $composeBody = trim((string) post('message'));
     $previewPrefix = $brand . ': ';
@@ -398,27 +400,42 @@ table.grid.sms-log-table:not(.lines):not(.lines-preview-table) td.row-actions {
     padding: 0 16px 16px;
   }
   .sms-log-range .date-field {
+    display: grid;
     min-width: 0;
     max-width: 100%;
     width: 100%;
     box-sizing: border-box;
     gap: 6px;
+    overflow: hidden; /* clip iOS native date min-width overrun */
   }
   .sms-log-range .date-field > span {
     font-size: 12px;
     line-height: 1.2;
   }
   .sms-log-range input[type="date"] {
+    display: block;
+    -webkit-appearance: none;
+    appearance: none;
     font-size: 16px;
+    line-height: 1.2;
     width: 100%;
     min-width: 0;
     max-width: 100%;
+    height: 44px;
     min-height: 44px;
+    max-height: 44px;
     box-sizing: border-box;
-    padding: 10px 10px;
+    margin: 0;
+    padding: 8px 6px;
+    text-align: center;
+    border-radius: 10px;
+  }
+  .sms-log-range input[type="date"]::-webkit-date-and-time-value {
+    text-align: center;
+    margin: 0;
   }
   .sms-log-range input[type="date"]::-webkit-calendar-picker-indicator {
-    margin: 0;
+    margin: 0 0 0 2px;
     padding: 0;
     width: 1rem;
     height: 1rem;
@@ -527,10 +544,11 @@ body.sms-log-modal-open { overflow: hidden; }
   <div class="sms-log-filters-wrap">
     <div class="sms-log-filters" role="navigation" aria-label="Sent log period">
       <?php foreach ($logChips as $key => $label):
+          [$chipFrom, $chipTo] = company_sms_log_form_dates($key, '', '', $cid);
           $href = url('company_sms.php?' . http_build_query([
               'range' => $key,
-              'from' => '',
-              'to' => '',
+              'from' => $key === 'all' ? '' : $chipFrom,
+              'to' => $key === 'all' ? '' : $chipTo,
           ])) . '#sent';
           $count = (int) ($logCounts[$key] ?? 0);
           ?>
@@ -545,11 +563,11 @@ body.sms-log-modal-open { overflow: hidden; }
     <input type="hidden" name="range" value="custom">
     <label class="date-field">
       <span>From</span>
-      <input id="sms-log-from" type="date" name="from" value="<?= h($logPeriod === 'custom' ? $logFrom : '') ?>" aria-label="From date" required>
+      <input id="sms-log-from" type="date" name="from" value="<?= h($formFrom) ?>" aria-label="From date" required>
     </label>
     <label class="date-field">
       <span>To</span>
-      <input id="sms-log-to" type="date" name="to" value="<?= h($logPeriod === 'custom' ? $logTo : '') ?>" aria-label="To date" required>
+      <input id="sms-log-to" type="date" name="to" value="<?= h($formTo) ?>" aria-label="To date" required>
     </label>
     <button class="btn ghost" type="submit">Apply dates</button>
   </form>

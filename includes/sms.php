@@ -1940,6 +1940,51 @@ function company_sms_log_period_bounds(string $preset): array
     return ['', ''];
 }
 
+/** Earliest DATE(created_at) on the desk SMS log, or '' when none. */
+function company_sms_log_earliest_date(int $companyId): string
+{
+    if ($companyId < 1) {
+        return '';
+    }
+    try {
+        $row = db_one(
+            'SELECT DATE(MIN(created_at)) AS d FROM company_sms_log WHERE company_id = ?',
+            'i',
+            [$companyId]
+        );
+        $d = trim((string) ($row['d'] ?? ''));
+        return preg_match('/^\d{4}-\d{2}-\d{2}$/', $d) ? $d : '';
+    } catch (Throwable $e) {
+        return '';
+    }
+}
+
+/**
+ * Always-filled From/To for the sent-log date inputs (never blank boxes).
+ * Query filtering still uses empty bounds for "all" (see company_sms_log_rows).
+ *
+ * @return array{0:string,1:string} [from Y-m-d, to Y-m-d]
+ */
+function company_sms_log_form_dates(string $period, string $from, string $to, int $companyId = 0): array
+{
+    $from = trim($from);
+    $to = trim($to);
+    $today = function_exists('today') ? today() : date('Y-m-d');
+    if ($from !== '' && $to !== '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $from) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $to)) {
+        return [$from, $to];
+    }
+    $period = strtolower(trim($period));
+    if ($period !== '' && $period !== 'all' && $period !== 'custom') {
+        [$a, $b] = company_sms_log_period_bounds($period);
+        if ($a !== '' && $b !== '') {
+            return [$a, $b];
+        }
+    }
+    // All / unknown: earliest log day (or 1st of this month) → today.
+    $earliest = $companyId > 0 ? company_sms_log_earliest_date($companyId) : '';
+    return [$earliest !== '' ? $earliest : date('Y-m-01'), $today];
+}
+
 /**
  * Counts on company_sms_log for the desk (not capped by the list limit).
  *
