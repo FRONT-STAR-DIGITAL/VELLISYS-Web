@@ -91,6 +91,23 @@ if ($hubMode) {
 <style>
 .sms-hub-compose-form { padding: 0 22px 22px; }
 .sms-hub-actions { margin-top: 16px; }
+.sms-compose-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 10px;
+  margin: 8px 0 0;
+  font-size: 12.5px;
+  color: var(--muted);
+  line-height: 1.45;
+}
+.sms-compose-meta .sms-compose-credits { margin-left: auto; }
+.sms-compose-meta #sms-compose-count { font-weight: 700; font-variant-numeric: tabular-nums; }
+.sms-log-filters-wrap {
+  position: relative;
+  max-width: 100%;
+  min-width: 0;
+}
 .sms-log-filters {
   display: flex;
   flex-wrap: wrap;
@@ -151,7 +168,26 @@ if ($hubMode) {
   min-width: 0;
   box-sizing: border-box;
 }
-.sms-log-empty { padding: 0 22px 22px; margin: 0; }
+.sms-log-empty {
+  margin: 0 22px 22px;
+  padding: 18px 16px;
+  border-radius: 12px;
+  border: 1px dashed var(--line);
+  background: #f7f8fc;
+  color: var(--muted);
+  line-height: 1.45;
+}
+.sms-log-empty-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 6px;
+  color: var(--ink, #08143a);
+  font-weight: 700;
+  font-size: 14px;
+}
+.sms-log-empty-title svg { flex: 0 0 auto; opacity: .7; }
+.sms-log-empty p { margin: 0; font-size: 13.5px; }
 #sent.card.sms-hub {
   min-width: 0;
   max-width: 100%;
@@ -243,36 +279,89 @@ table.grid.sms-log-table:not(.lines):not(.lines-preview-table) td.row-actions {
   justify-content: flex-end;
 }
 @media (max-width: 720px) {
+  /* Keep the SMS page inside the viewport — table pans inside its wrap only. */
+  .page-head.sms-hub,
+  .card.sms-hub {
+    max-width: 100%;
+    min-width: 0;
+  }
   .page-head.sms-hub .lede { font-size: 13px; }
+  .card.sms-hub > .card-head {
+    padding-left: 14px;
+    padding-right: 14px;
+  }
+  .card.sms-hub.form-wide {
+    padding-left: 0;
+    padding-right: 0;
+  }
   .sms-hub-compose-form,
   .sms-log-filters,
-  .sms-log-range,
-  .sms-log-empty { padding-left: 12px; padding-right: 12px; }
-  .card.sms-hub > .card-head { padding-left: 12px; padding-right: 12px; }
-  .card.sms-hub.form-wide { padding-left: 0; padding-right: 0; }
+  .sms-log-range {
+    padding-left: 14px;
+    padding-right: 14px;
+  }
   .sms-hub-compose-form {
     display: grid;
     gap: 0;
   }
-  .sms-hub-compose-form > label[for="message"] { margin-top: 10px; }
+  .sms-hub-compose-form > label {
+    display: block;
+    margin-top: 12px;
+    margin-bottom: 6px;
+  }
+  .sms-hub-compose-form > label:first-of-type { margin-top: 0; }
+  .sms-hub-compose-form input[type="tel"],
   .sms-hub-compose-form textarea {
-    min-height: 96px;
+    width: 100%;
+    max-width: 100%;
+    box-sizing: border-box;
+    font-size: 16px; /* avoid iOS zoom */
+    min-height: 44px;
+  }
+  .sms-hub-compose-form textarea {
+    min-height: 112px;
+    padding: 12px;
+    line-height: 1.45;
+  }
+  .sms-compose-meta {
+    margin-top: 10px;
+    gap: 4px 8px;
+  }
+  .sms-compose-meta .sms-compose-credits {
+    margin-left: 0;
+    width: 100%;
   }
   .sms-hub-actions {
-    display: flex;
-    flex-wrap: nowrap;
-    gap: 8px;
-    margin-top: 14px;
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 10px;
+    margin-top: 16px;
   }
   .sms-hub-actions .btn {
-    flex: 1 1 0;
+    width: 100%;
     min-height: 44px;
     justify-content: center;
+    box-sizing: border-box;
   }
   #sent.card.sms-hub {
-    overflow: hidden;
+    overflow: visible;
   }
-  /* Chips: constrain width so overflow-x actually scrolls (Last month / All). */
+  /* Period chips: horizontal snap scroll + right-edge fade (not clipped mid-pill). */
+  .sms-log-filters-wrap {
+    margin: 0;
+    overflow: hidden; /* keep fade + chip pan inside the card */
+  }
+  .sms-log-filters-wrap::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 8px;
+    width: 48px;
+    pointer-events: none;
+    background: linear-gradient(to right, rgba(255, 255, 255, 0), #fff 55%);
+    z-index: 2;
+  }
   .sms-log-filters {
     flex-wrap: nowrap;
     width: 100%;
@@ -282,30 +371,39 @@ table.grid.sms-log-table:not(.lines):not(.lines-preview-table) td.row-actions {
     overflow-y: hidden;
     -webkit-overflow-scrolling: touch;
     overscroll-behavior-x: contain;
-    scrollbar-width: thin;
-    padding-bottom: 8px;
+    scrollbar-width: none;
+    padding-top: 2px;
+    padding-bottom: 10px;
+    padding-right: 48px; /* room past last chip under the fade */
     touch-action: pan-x;
+    scroll-snap-type: x mandatory;
+    scroll-padding-inline: 14px;
   }
+  .sms-log-filters::-webkit-scrollbar { display: none; }
   .sms-log-filters .chip {
     flex: 0 0 auto;
     white-space: nowrap;
+    min-height: 44px;
+    padding: 8px 14px;
+    scroll-snap-align: start;
   }
-  /* From–To + Apply: one compact row, no sideways scroll. */
+  /* From / To equal width; Apply full-width underneath. */
   .sms-log-range {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) max-content;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     align-items: end;
-    gap: 6px;
+    gap: 10px 12px;
     width: 100%;
     max-width: 100%;
     min-width: 0;
-    overflow: visible;
+    padding-bottom: 14px;
   }
   .sms-log-range .date-field {
     min-width: 0;
+    gap: 6px;
   }
   .sms-log-range .date-field > span {
-    font-size: 11px;
+    font-size: 12px;
     line-height: 1.2;
   }
   .sms-log-range input[type="date"] {
@@ -313,27 +411,36 @@ table.grid.sms-log-table:not(.lines):not(.lines-preview-table) td.row-actions {
     width: 100%;
     min-width: 0;
     max-width: 100%;
-    padding: 6px 4px;
+    min-height: 44px;
+    padding: 10px 12px;
   }
   .sms-log-range input[type="date"]::-webkit-calendar-picker-indicator {
-    margin: 0 0 0 2px;
+    margin: 0;
     padding: 0;
-    width: 1rem;
-    height: 1rem;
+    width: 1.1rem;
+    height: 1.1rem;
   }
   .sms-log-range .btn {
-    white-space: nowrap;
-    min-height: 36px;
-    padding: 6px 8px;
-    font-size: 13px;
+    grid-column: 1 / -1;
+    width: 100%;
+    min-height: 44px;
+    justify-content: center;
+    box-sizing: border-box;
+    font-size: 15px;
+    padding: 10px 14px;
   }
-  /* Real table pan: Status / Message / View past the fold. */
+  .sms-log-empty {
+    margin: 0 14px 18px;
+    padding: 20px 16px;
+  }
+  /* Table pans inside wrap only — never the page. */
   .sms-log-table-wrap {
     overflow-x: auto;
     -webkit-overflow-scrolling: touch;
     overscroll-behavior-x: contain;
     touch-action: pan-x pan-y;
     scrollbar-width: thin;
+    max-width: 100%;
   }
   table.grid.sms-log-table {
     min-width: 680px;
@@ -390,12 +497,13 @@ body.sms-log-modal-open { overflow: hidden; }
     <label for="to_phone">To number</label>
     <input id="to_phone" name="to_phone" type="tel" inputmode="tel" autocomplete="tel"
            value="<?= h($composePhone) ?>" placeholder="07…" <?= $enabled && $credits > 0 ? 'required' : 'disabled' ?>>
-    <label for="message" style="margin-top:12px">Message</label>
+    <label for="message">Message</label>
     <textarea id="message" name="message" rows="4" maxlength="<?= (int) $composeMax ?>"
               placeholder="Write the SMS…" <?= $enabled && $credits > 0 ? 'required' : 'disabled' ?>><?= h($composeBody) ?></textarea>
-    <p class="hint" id="sms-compose-hint">
-      Starts as “<?= h($previewPrefix) ?>…” ·
-      <span id="sms-compose-count">0</span> / <?= (int) SMS_MAX_LEN ?> total · 1 credit if sent
+    <p class="sms-compose-meta" id="sms-compose-hint">
+      <span>Starts as “<?= h($previewPrefix) ?>…”</span>
+      <span><span id="sms-compose-count">0</span> / <?= (int) SMS_MAX_LEN ?></span>
+      <span class="sms-compose-credits">1 credit if sent · <?= (int) $credits ?> left</span>
     </p>
     <?php if ($enabled && $credits < 1): ?>
       <p class="flash flash-err" style="margin:12px 0 0"><?= icon('alert', 16) ?>No credits left. Load SMS to keep sending.</p>
@@ -411,20 +519,22 @@ body.sms-log-modal-open { overflow: hidden; }
 
 <div class="card form-wide sms-hub" id="sent">
   <div class="card-head"><h2><?= icon('clock', 16) ?>Sent log</h2></div>
-  <div class="sms-log-filters" role="navigation" aria-label="Sent log period">
-    <?php foreach ($logChips as $key => $label):
-        $href = url('company_sms.php?' . http_build_query([
-            'range' => $key,
-            'from' => '',
-            'to' => '',
-        ])) . '#sent';
-        $count = (int) ($logCounts[$key] ?? 0);
-        ?>
-      <a class="chip<?= $logPeriod === $key ? ' is-on' : '' ?>" href="<?= h($href) ?>">
-        <?= h($label) ?>
-        <span class="sms-log-count"><?= $count ?></span>
-      </a>
-    <?php endforeach; ?>
+  <div class="sms-log-filters-wrap">
+    <div class="sms-log-filters" role="navigation" aria-label="Sent log period">
+      <?php foreach ($logChips as $key => $label):
+          $href = url('company_sms.php?' . http_build_query([
+              'range' => $key,
+              'from' => '',
+              'to' => '',
+          ])) . '#sent';
+          $count = (int) ($logCounts[$key] ?? 0);
+          ?>
+        <a class="chip<?= $logPeriod === $key ? ' is-on' : '' ?>" href="<?= h($href) ?>">
+          <?= h($label) ?>
+          <span class="sms-log-count"><?= $count ?></span>
+        </a>
+      <?php endforeach; ?>
+    </div>
   </div>
   <form class="sms-log-range" method="get" action="<?= h(url('company_sms.php')) ?>#sent">
     <input type="hidden" name="range" value="custom">
@@ -436,16 +546,25 @@ body.sms-log-modal-open { overflow: hidden; }
       <span>To</span>
       <input id="sms-log-to" type="date" name="to" value="<?= h($logPeriod === 'custom' ? $logTo : '') ?>" aria-label="To date" required>
     </label>
-    <button class="btn ghost sm" type="submit">Apply</button>
+    <button class="btn ghost" type="submit">Apply dates</button>
   </form>
   <?php if (!$log): ?>
-    <p class="hint sms-log-empty">
-      <?php if (($logCounts['all'] ?? 0) < 1): ?>
-        No desk SMS sent yet. Remind from a client or open invoice, or compose above.
-      <?php else: ?>
-        No SMS in this period. Try All or another range.
-      <?php endif; ?>
-    </p>
+    <div class="sms-log-empty">
+      <div class="sms-log-empty-title"><?= icon('mail', 18) ?>
+        <?php if (($logCounts['all'] ?? 0) < 1): ?>
+          No SMS sent yet
+        <?php else: ?>
+          Nothing in this period
+        <?php endif; ?>
+      </div>
+      <p>
+        <?php if (($logCounts['all'] ?? 0) < 1): ?>
+          Remind from a client or open invoice, or compose a custom message above. Sent texts will show up here.
+        <?php else: ?>
+          Try <strong>All</strong> or another week/month, or pick a From–To range and tap Apply dates.
+        <?php endif; ?>
+      </p>
+    </div>
   <?php else: ?>
     <div class="table-scroll sms-log-table-wrap">
       <table class="grid sms-log-table">
