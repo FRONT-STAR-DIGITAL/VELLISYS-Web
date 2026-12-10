@@ -345,6 +345,8 @@ function sms_kind_label(string $kind): string
     return match (strtolower(trim($kind))) {
         'soon' => 'Soon expiring',
         'expired' => 'Expired',
+        'expired_testing' => 'Testing expired',
+        'expired_paid' => 'Subscription expired',
         'payment' => 'Payment received',
         'test' => 'Test (soon template)',
         'custom' => 'Custom',
@@ -500,6 +502,280 @@ function sms_notify_payment_received(int $companyId, float $payAmount, string $c
     ]);
 }
 
+/* ── Account expired notice (platform EgoSMS, once per expiry) ── */
+
+const SMS_EXPIRED_RETRY_SECONDS = 21600;
+
+function sms_expired_templates(): array
+{
+    return [
+        'expired_testing' => 'Vellisys: The testing account for {name} has expired. Call Vellisys on {phone} for more time or make payment to go live.',
+        'expired_paid' => 'Vellisys: The subscription for {name} has expired. Make payment or call Vellisys on {phone} for more time.',
+    ];
+}
+
+function sms_vellisys_contact_phone(): string
+{
+    $p = function_exists('platform_setting') ? trim(platform_setting('support_phone', '')) : '';
+    return $p !== '' ? $p : COMPANY_SMS_MM_PHONE;
+}
+
+/** Single-SMS body; the company name shrinks so the contact line always fits. */
+function sms_expired_message(string $kind, string $name, string $phone, int $max = 160): string
+{
+    $tpls = sms_expired_templates();
+    $tpl = $tpls[$kind] ?? $tpls['expired_paid'];
+    $len = static fn (string $s): int => function_exists('mb_strlen') ? mb_strlen($s) : strlen($s);
+    $cut = static fn (string $s, int $n): string => function_exists('mb_substr') ? mb_substr($s, 0, $n) : substr($s, 0, $n);
+    $name = trim(preg_replace('/\s+/', ' ', $name) ?? '');
+    if ($name === '') {
+        $name = 'your desk';
+    }
+    $body = str_replace('{phone}', $phone, $tpl);
+    $room = $max - $len(str_replace('{name}', '', $body));
+    if ($room < 1) {
+        return $cut(str_replace('{name}', '', $body), $max);
+    }
+    if ($len($name) > $room) {
+        $name = $room > 3 ? rtrim($cut($name, $room - 1)) . '.' : $cut($name, $room);
+    }
+    return str_replace('{name}', $name, $body);
+}
+
+function sms_expired_kind(array $company): string
+{
+    $testing = function_exists('company_is_testing') && company_is_testing($company);
+    return $testing ? 'expired_testing' : 'expired_paid';
+}
+
+/** Identifies one expiry; a renewal or extension changes it, which re-arms the notice. */
+function sms_expired_key(array $company): string
+{
+    if (sms_expired_kind($company) === 'expired_testing') {
+        $at = trim((string) ($company['testing_expires_at'] ?? ''));
+        return 't:' . ($at !== '' ? $at : 'none');
+    }
+    $at = function_exists('company_expires_on') ? (string) company_expires_on($company) : trim((string) ($company['expires_at'] ?? ''));
+    return $at !== '' ? 'p:' . substr($at, 0, 10) : '';
+}
+
+/** Send unless this expiry already got a delivered SMS; failed tries wait $retryAfter seconds. */
+function sms_expired_should_send(string $key, ?string $sentFor, ?string $sentAt, ?string $triedAt, int $now, int $retryAfter = SMS_EXPIRED_RETRY_SECONDS): bool
+{
+    if ($key === '') {
+        return false;
+    }
+    if ((string) $sentFor !== $key) {
+        return true;
+    }
+    if (trim((string) $sentAt) !== '') {
+        return false;
+    }
+    if (trim((string) $triedAt) === '') {
+        return true;
+    }
+    $t = strtotime((string) $triedAt);
+    return $t === false || ($now - $t) >= $retryAfter;
+}
+
+const SMS_EXPIRED_MAX_AGE_DAYS = 30;
+
+/** Desks that lapsed long before this notice existed are not messaged out of the blue. */
+function sms_expired_too_old(array $company, int $now): bool
+{
+    $at = sms_expired_kind($company) === 'expired_testing'
+        ? trim((string) ($company['testing_expires_at'] ?? ''))
+        : trim((string) ($company['expires_at'] ?? ''));
+    if ($at === '') {
+        return false;
+    }
+    $t = strtotime(strlen($at) === 10 ? $at . ' 23:59:59' : $at);
+    return $t !== false && ($now - $t) > SMS_EXPIRED_MAX_AGE_DAYS * 86400;
+}
+
+function sms_expired_columns_ready(): bool
+{
+    if (!function_exists('db_has_column')) {
+        return false;
+    }
+    if (!db_has_column(db(), 'companies', 'sms_expired_for') && function_exists('folio_ensure_sms_expired_notice')) {
+        folio_ensure_sms_expired_notice(db());
+    }
+    return db_has_column(db(), 'companies', 'sms_expired_for');
+}
+
+/** Atomically take the send slot so parallel requests / cron cannot double-send. */
+function sms_expired_claim(int $companyId, string $key): bool
+{
+    $stmt = db_prepare(
+        'UPDATE companies SET sms_expired_for=?, sms_expired_sent_at=NULL, sms_expired_tried_at=NOW()
+         WHERE id=? AND (sms_expired_for IS NULL OR sms_expired_for<>?
+           OR (sms_expired_sent_at IS NULL AND (sms_expired_tried_at IS NULL
+               OR sms_expired_tried_at < NOW() - INTERVAL ' . (int) SMS_EXPIRED_RETRY_SECONDS . ' SECOND)))',
+        'sis',
+        [$key, $companyId, $key]
+    );
+    $stmt->execute();
+    $won = $stmt->affected_rows > 0;
+    $stmt->close();
+    return $won;
+}
+
+/**
+ * Tell the company its testing account / subscription expired. Never throws.
+ *
+ * @return array{ok:bool,skipped?:bool,error?:string}
+ */
+function sms_notify_company_expired(array $company): array
+{
+    $cid = (int) ($company['id'] ?? 0);
+    try {
+        if ($cid < 1 || sms_company_excluded($company)) {
+            return ['ok' => false, 'skipped' => true, 'error' => 'Excluded'];
+        }
+        if (!function_exists('company_access_expired') || !company_access_expired($company)) {
+            return ['ok' => false, 'skipped' => true, 'error' => 'Not expired'];
+        }
+        if (!sms_egosms_ready() || !sms_expired_columns_ready()) {
+            return ['ok' => false, 'skipped' => true, 'error' => 'SMS off'];
+        }
+        $key = sms_expired_key($company);
+        $state = db_one('SELECT sms_expired_for, sms_expired_sent_at, sms_expired_tried_at FROM companies WHERE id=?', 'i', [$cid]) ?: [];
+        if (!sms_expired_should_send($key, $state['sms_expired_for'] ?? null, $state['sms_expired_sent_at'] ?? null, $state['sms_expired_tried_at'] ?? null, time())) {
+            return ['ok' => false, 'skipped' => true, 'error' => 'Already sent'];
+        }
+        if (sms_expired_too_old($company, time())) {
+            return ['ok' => false, 'skipped' => true, 'error' => 'Expired too long ago'];
+        }
+        if (($state['sms_expired_for'] ?? null) === null && in_array('expired', sms_remind_sent_list($company), true)) {
+            db_exec('UPDATE companies SET sms_expired_for=?, sms_expired_sent_at=NOW() WHERE id=? AND sms_expired_for IS NULL', 'si', [$key, $cid]);
+            return ['ok' => false, 'skipped' => true, 'error' => 'Already sent'];
+        }
+        $phone = sms_company_phone($company);
+        if ($phone === '' || sms_normalize_number($phone) === '') {
+            return ['ok' => false, 'skipped' => true, 'error' => 'No phone'];
+        }
+        if (!sms_expired_claim($cid, $key)) {
+            return ['ok' => false, 'skipped' => true, 'error' => 'Already sent'];
+        }
+        $kind = sms_expired_kind($company);
+        $msg = sms_expired_message($kind, (string) ($company['name'] ?? ''), sms_vellisys_contact_phone());
+        $sent = sms_egosms_send($phone, $msg);
+        $ok = !empty($sent['ok']);
+        sms_log($cid, $kind, $phone, $msg, $ok, (string) ($sent['error'] ?? ''));
+        if ($ok) {
+            db_exec('UPDATE companies SET sms_expired_sent_at=NOW() WHERE id=? AND sms_expired_for=?', 'is', [$cid, $key]);
+            sms_remind_mark_sent($cid, 'expired');
+        }
+        return $sent;
+    } catch (Throwable $e) {
+        error_log('sms_notify_company_expired #' . $cid . ': ' . $e->getMessage());
+        sms_log($cid, sms_expired_kind($company), '', '', false, 'Error: ' . $e->getMessage());
+        return ['ok' => false, 'error' => $e->getMessage()];
+    }
+}
+
+/** Hand the finished page to the browser before slow work (mod_php has no fastcgi_finish_request). */
+function sms_release_client(): void
+{
+    ignore_user_abort(true);
+    if (session_status() === PHP_SESSION_ACTIVE) {
+        session_write_close();
+    }
+    if (function_exists('fastcgi_finish_request')) {
+        fastcgi_finish_request();
+        return;
+    }
+    while (ob_get_level() > 0) {
+        @ob_end_flush();
+    }
+    @flush();
+}
+
+/** Run the notice after the response is flushed so the desk never waits on EgoSMS. */
+function sms_expired_check_later(int $companyId): void
+{
+    static $queued = [];
+    if ($companyId < 1 || isset($queued[$companyId])) {
+        return;
+    }
+    $queued[$companyId] = true;
+    $throttle = 'sms_expired_checked_' . $companyId;
+    if (session_status() === PHP_SESSION_ACTIVE) {
+        if ((int) ($_SESSION[$throttle] ?? 0) > time() - 900) {
+            return;
+        }
+        $_SESSION[$throttle] = time();
+    }
+    register_shutdown_function(static function () use ($companyId): void {
+        try {
+            $co = db_one('SELECT * FROM companies WHERE id=?', 'i', [$companyId]);
+            if ($co && company_access_expired($co)) {
+                sms_release_client();
+                sms_notify_company_expired($co);
+            }
+        } catch (Throwable $e) {
+            error_log('sms_expired_check_later #' . $companyId . ': ' . $e->getMessage());
+        }
+    });
+}
+
+/** Hourly lazy sweep from platform admin pages, for desks nobody is logging into. */
+function sms_expired_sweep_later(): void
+{
+    static $queued = false;
+    if ($queued || !function_exists('platform_setting') || !function_exists('save_platform_setting')) {
+        return;
+    }
+    $queued = true;
+    try {
+        if ((int) platform_setting('sms_expired_sweep_at', '0') > time() - 3600 || !sms_egosms_ready()) {
+            return;
+        }
+        save_platform_setting('sms_expired_sweep_at', (string) time());
+    } catch (Throwable $e) {
+        return;
+    }
+    register_shutdown_function(static function (): void {
+        try {
+            sms_release_client();
+            sms_run_expired_sweep();
+        } catch (Throwable $e) {
+            error_log('sms_expired_sweep_later: ' . $e->getMessage());
+        }
+    });
+}
+
+/** @return array{checked:int,expired:int,skipped:int,failed:int} */
+function sms_run_expired_sweep(int $limit = 5000): array
+{
+    $stats = ['checked' => 0, 'expired' => 0, 'skipped' => 0, 'failed' => 0];
+    try {
+        $rows = db_all(
+            "SELECT * FROM companies
+             WHERE COALESCE(status,'') NOT IN ('suspended','cancelled','canceled','deleted','archived')
+             ORDER BY id ASC LIMIT " . max(1, $limit)
+        );
+    } catch (Throwable $e) {
+        return $stats;
+    }
+    foreach ($rows as $co) {
+        if (!function_exists('company_access_expired') || !company_access_expired($co)) {
+            continue;
+        }
+        $stats['checked']++;
+        $res = sms_notify_company_expired($co);
+        if (!empty($res['ok'])) {
+            $stats['expired']++;
+        } elseif (!empty($res['skipped'])) {
+            $stats['skipped']++;
+        } else {
+            $stats['failed']++;
+        }
+    }
+    return $stats;
+}
+
 /**
  * Daily job: soon (≤2 days left, once) + expired (once).
  *
@@ -525,6 +801,17 @@ function sms_run_expiry_cron(): array
         $stats['checked']++;
         if (sms_company_excluded($co)) {
             $stats['skipped']++;
+            continue;
+        }
+        if (function_exists('company_access_expired') && company_access_expired($co)) {
+            $res = sms_notify_company_expired($co);
+            if (!empty($res['ok'])) {
+                $stats['expired']++;
+            } elseif (!empty($res['skipped'])) {
+                $stats['skipped']++;
+            } else {
+                $stats['failed']++;
+            }
             continue;
         }
         $expires = sms_company_expires_on($co);
@@ -555,23 +842,6 @@ function sms_run_expiry_cron(): array
                 if (!empty($res['ok'])) {
                     sms_remind_mark_sent($cid, 'soon');
                     $stats['soon']++;
-                } elseif (!empty($res['skipped'])) {
-                    $stats['skipped']++;
-                } else {
-                    $stats['failed']++;
-                }
-            }
-            continue;
-        }
-        if ($days < 0 && !in_array('expired', $sent, true)) {
-            $phone = sms_company_phone($co);
-            if ($phone === '') {
-                $stats['skipped']++;
-            } else {
-                $res = sms_notify_company($co, 'expired', $vars);
-                if (!empty($res['ok'])) {
-                    sms_remind_mark_sent($cid, 'expired');
-                    $stats['expired']++;
                 } elseif (!empty($res['skipped'])) {
                     $stats['skipped']++;
                 } else {

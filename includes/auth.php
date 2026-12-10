@@ -80,6 +80,9 @@ function require_member(): array
         // Expired testing / paid term: keep the login and show the subscribe gate
         // on the desk. Sales demos still leave so agents are not stuck on a dead desk.
         if ($co && function_exists('company_access_expired') && company_access_expired($co)) {
+            if (function_exists('sms_expired_check_later')) {
+                sms_expired_check_later($cid);
+            }
             if (function_exists('sales_demo_active') && sales_demo_active() && function_exists('sales_demo_leave')) {
                 sales_demo_leave();
                 $msg = (function_exists('company_is_testing') && company_is_testing($co))
@@ -106,6 +109,9 @@ function require_platform(): array
             redirect(function_exists('sales_home') ? sales_home() : 'sales_home.php');
         }
         redirect('dashboard.php');
+    }
+    if (function_exists('sms_expired_sweep_later')) {
+        sms_expired_sweep_later();
     }
     return $user;
 }
