@@ -595,6 +595,18 @@
     return { canvas: canvas, dots: dots, widthMm: widthMm };
   }
 
+  /** Capture the slip to ESC/POS bytes without opening Bluetooth (RawBT / tests). */
+  async function buildEscPosBytes(sheet) {
+    if (!sheet) throw new Error('No receipt to print.');
+    var rendered = await renderSheetCanvas(sheet);
+    var bitmap = canvasToBitmap(rendered.canvas, rendered.dots);
+    return {
+      bytes: encodeBitmap(bitmap),
+      widthMm: rendered.widthMm,
+      dots: rendered.dots
+    };
+  }
+
   /**
    * Print a thermal .invoice-sheet element to a Bluetooth ESC/POS printer.
    * Must run from a user gesture (button click) on first pairing.
@@ -608,17 +620,16 @@
       throw new Error('Web Bluetooth is not available on this browser.');
     }
     await ensureConnected(!!options.forceChooser);
-    var rendered = await renderSheetCanvas(sheet);
-    var bitmap = canvasToBitmap(rendered.canvas, rendered.dots);
-    var bytes = encodeBitmap(bitmap);
+    var built = await buildEscPosBytes(sheet);
     await ensureGattReady();
-    await writeChunks(bytes, options.onProgress);
-    return { ok: true, label: connectedLabel(), widthMm: rendered.widthMm };
+    await writeChunks(built.bytes, options.onProgress);
+    return { ok: true, label: connectedLabel(), widthMm: built.widthMm };
   }
 
   global.VellisysThermalBluetooth = {
     supported: supported,
     printSheet: printSheet,
+    buildEscPosBytes: buildEscPosBytes,
     ensureConnected: ensureConnected,
     reconnectRemembered: reconnectRemembered,
     isConnected: isConnected,

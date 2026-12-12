@@ -633,8 +633,16 @@ window.addEventListener('scroll', function () {
 
 document.addEventListener('click', function (e) {
   if (closestEl(e, '[data-print-pdf]')) {
+    // Dedicated print page (print-sheet.js) owns this button — do not steal the gesture.
+    if (document.querySelector('[data-print-bar]') || window.VellisysPrint) {
+      return;
+    }
     e.preventDefault();
-    window.print();
+    try {
+      window.print();
+    } catch (err) {
+      /* silent: rare non-print pages */
+    }
     return;
   }
   document.querySelectorAll('details.share-pop[open]').forEach(function (el) {

@@ -943,8 +943,10 @@ function render_print_document_page(array $doc, bool $pdf = false): void
     <?php if ($thermal): ?>
       <p class="print-bar-tip" data-print-tip>
         Tap Print — on Chrome (Android or desktop) we send straight to your Bluetooth pocket printer.
-        We remember the last printer. Use System print only for Save as PDF or AirPrint.
+        We remember the last printer. System print and Save PDF work on every device.
       </p>
+    <?php else: ?>
+      <p class="print-bar-tip" data-print-tip hidden></p>
     <?php endif; ?>
     <div class="print-bar-actions">
       <button type="button" class="btn" data-print-pdf><?= icon('printer', 16) ?>Print</button>
@@ -962,6 +964,7 @@ function render_print_document_page(array $doc, bool $pdf = false): void
     </div>
   </div>
   <script src="<?= h(asset('js/sheet-fit.js')) ?>"></script>
+  <script src="<?= h(asset('js/print-capabilities.js')) ?>"></script>
   <?php if ($thermal): ?>
   <script src="<?= h(asset('js/thermal-bluetooth.js')) ?>"></script>
   <script
