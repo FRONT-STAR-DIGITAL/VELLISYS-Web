@@ -86,8 +86,9 @@ check(afterCompany.payment_note === 'Pay here', 'section save keeps documents fi
 check(/\.settings-row/.test(css), 'CSS for settings rows');
 check(/min-height:\s*44px/.test(css) && /\.settings-row/.test(css), '44px row height');
 check(/max-width:\s*560px/.test(css), 'centered max width for home');
-check(/section:\s*1/.test(app), 'app.js list_nav keeps section');
-check(/'section'/.test(helpers), 'PHP list_nav_keys includes section');
+// ?section= is a Settings screen id — must NOT be a list-nav key (that broke Back).
+check(!/category:\s*1,\s*section:\s*1/.test(app), 'app.js does not list-nav-copy section');
+check(/settingsBackNav/.test(app) || /data-settings-home/.test(app), 'Settings Back nav helper present');
 
 check(/settings_section_url\('finances'\)/.test(helpers), 'fee/expiry links use section=finances');
 check(/settings_section_url\('staff'\)/.test(settings), 'staff redirects use section URL');

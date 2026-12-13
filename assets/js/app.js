@@ -3217,7 +3217,9 @@ document.addEventListener('click', function (e) {
     p: 1, sp: 1, ep: 1, cp: 1, dp: 1, ip: 1,
     q: 1, tab: 1, bucket: 1, view: 1, kind: 1, branch: 1,
     range: 1, from: 1, to: 1, status: 1, filter: 1, sort: 1,
-    company: 1, category: 1, section: 1
+    company: 1, category: 1
+    // intentionally no "section": Settings uses ?section= as a screen, not a list
+    // filter. Copying it onto settings.php would break the Back-to-landing link.
   };
   var EPHEMERAL = {
     edit: 1, add: 1, import: 1, new: 1, template: 1, preview: 1,
@@ -3336,8 +3338,13 @@ document.addEventListener('click', function (e) {
     return true;
   }
 
-  function enrichHref(href) {
+  function enrichHref(href, anchor) {
     try {
+      // Settings Back / home links must stay on the landing URL (no ?section=).
+      if (anchor && (anchor.classList.contains('settings-back')
+        || anchor.getAttribute('data-settings-home'))) {
+        return href;
+      }
       var url = new URL(href, location.href);
       if (url.origin !== location.origin) return href;
       if (scriptBase(url.pathname) !== scriptBase(pathName())) return href;
@@ -3449,8 +3456,12 @@ document.addEventListener('click', function (e) {
     var href = a.getAttribute('href') || '';
     if (!href || href.charAt(0) === '#' || href.indexOf('javascript:') === 0) return;
     var row = rowIdFromEl(a) || rowIdFromHref(href);
-    saveState({ row: row, href: href });
-    var enriched = enrichHref(href);
+    // Do not snapshot list scroll when leaving a Settings section via Back —
+    // restore must not fight the return to the landing list.
+    if (!(a.classList.contains('settings-back') || a.getAttribute('data-settings-home'))) {
+      saveState({ row: row, href: href });
+    }
+    var enriched = enrichHref(href, a);
     if (enriched && enriched !== href && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
       a.setAttribute('href', enriched);
     }
@@ -3473,5 +3484,64 @@ document.addEventListener('click', function (e) {
   } else {
     restore();
   }
+})();
+
+/**
+ * Settings section Back: always reach the landing list.
+ * Default is a real href to settings.php. Use history.back() only when the
+ * previous document is already that landing (so Android/iOS swipe-back and the
+ * in-page arrow stay consistent). Never let list-nav reattach ?section=.
+ */
+(function settingsBackNav() {
+  function scriptBase(pathname) {
+    var parts = String(pathname || '').split('/');
+    return parts[parts.length - 1] || '';
+  }
+
+  function isSettingsLandingUrl(url) {
+    try {
+      if (!url || scriptBase(url.pathname) !== 'settings.php') return false;
+      var section = String(url.searchParams.get('section') || '').trim();
+      return section === '' || section === 'home' || section === 'menu';
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function homeFromAnchor(a) {
+    var raw = a.getAttribute('data-settings-home') || a.getAttribute('href') || 'settings.php';
+    try {
+      var url = new URL(raw, location.href);
+      url.searchParams.delete('section');
+      return url.pathname + (url.search || '') + (url.hash || '');
+    } catch (e) {
+      return 'settings.php';
+    }
+  }
+
+  document.addEventListener('click', function (e) {
+    if (e.defaultPrevented || e.button !== 0) return;
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    var a = e.target && e.target.closest ? e.target.closest('a.settings-back, a[data-settings-home]') : null;
+    if (!a) return;
+    var home = homeFromAnchor(a);
+    // Keep the visible href clean even if something else rewrote it.
+    a.setAttribute('href', home);
+    var canBack = false;
+    try {
+      if (window.history.length > 1 && document.referrer) {
+        var ref = new URL(document.referrer);
+        canBack = ref.origin === location.origin && isSettingsLandingUrl(ref);
+      }
+    } catch (err) {
+      canBack = false;
+    }
+    if (canBack) {
+      e.preventDefault();
+      window.history.back();
+      return;
+    }
+    // Otherwise follow the real landing href (direct open / Save / deep link).
+  }, true);
 })();
 

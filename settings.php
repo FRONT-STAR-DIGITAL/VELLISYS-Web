@@ -448,7 +448,7 @@ if ($settingsIsAll) {
     ?>
 <div class="page-head">
   <div>
-    <a class="settings-back" href="<?= h(settings_section_url('')) ?>"><?= icon('arrow-left', 18) ?><span>Settings</span></a>
+    <a class="settings-back" href="<?= h(settings_section_url('')) ?>" data-settings-home="<?= h(settings_section_url('')) ?>"><?= icon('arrow-left', 18) ?><span>Settings</span></a>
     <h1><?= icon('settings') ?>All Settings</h1>
     <p class="lede">Every setting on one page. One Save at the bottom writes letterhead, colours, tax, bank, designs and printing together.</p>
   </div>

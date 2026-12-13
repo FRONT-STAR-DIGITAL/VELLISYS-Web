@@ -342,7 +342,7 @@ function settings_render_section_head(string $section): void
     $back = settings_section_url('');
     ?>
 <div class="settings-subhead">
-  <a class="settings-back" href="<?= h($back) ?>"><?= icon('arrow-left', 18) ?><span>Settings</span></a>
+  <a class="settings-back" href="<?= h($back) ?>" data-settings-home="<?= h($back) ?>"><?= icon('arrow-left', 18) ?><span>Settings</span></a>
   <h1><?= icon((string) $meta['icon'], 22) ?><?= h((string) $meta['label']) ?></h1>
   <?php if (($meta['desc'] ?? '') !== ''): ?>
     <p class="lede"><?= h((string) $meta['desc']) ?></p>

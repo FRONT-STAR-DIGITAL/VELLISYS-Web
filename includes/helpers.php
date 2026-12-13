@@ -651,7 +651,9 @@ function list_nav_keys(): array
         'p', 'sp', 'ep', 'cp', 'dp', 'ip',
         'q', 'tab', 'bucket', 'view', 'kind', 'branch',
         'range', 'from', 'to', 'status', 'filter', 'sort',
-        'company', 'category', 'section',
+        'company', 'category',
+        // Do not include Settings ?section= — it is a screen id, not a list filter.
+        // Merging it onto settings.php would trap "Back to landing" on the same section.
     ];
 }
 
@@ -809,6 +811,11 @@ function list_nav_apply_to_redirect(string $path): string
                 $qs[$key] = $value;
             }
         }
+    }
+
+    // Settings landing must never inherit ?section= from the current screen.
+    if (strcasecmp($scriptBase, 'settings.php') === 0 && !array_key_exists('section', $qs)) {
+        unset($qs['section']);
     }
 
     $out = $script;
