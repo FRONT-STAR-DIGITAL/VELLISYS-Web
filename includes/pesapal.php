@@ -331,11 +331,6 @@ function save_website_order(array $data, ?int $id = null): array
     return ['ok' => true, 'order' => $row];
 }
 
-function order_by_public(string $publicId): ?array
-{
-    return db_one('SELECT * FROM website_orders WHERE public_id = ?', 's', [$publicId]) ?: null;
-}
-
 function order_by_merchant(string $ref): ?array
 {
     return db_one('SELECT * FROM website_orders WHERE merchant_ref = ?', 's', [$ref]) ?: null;
