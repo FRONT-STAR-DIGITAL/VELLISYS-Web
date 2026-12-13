@@ -3217,7 +3217,7 @@ document.addEventListener('click', function (e) {
     p: 1, sp: 1, ep: 1, cp: 1, dp: 1, ip: 1,
     q: 1, tab: 1, bucket: 1, view: 1, kind: 1, branch: 1,
     range: 1, from: 1, to: 1, status: 1, filter: 1, sort: 1,
-    company: 1, category: 1
+    company: 1, category: 1, section: 1
   };
   var EPHEMERAL = {
     edit: 1, add: 1, import: 1, new: 1, template: 1, preview: 1,

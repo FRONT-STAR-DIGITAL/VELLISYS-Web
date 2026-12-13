@@ -159,7 +159,7 @@ layout_start('Branches', $user);
   <?php if ($admin): ?>
     <div class="actions">
       <a class="btn ghost" href="<?= h(url('activities.php')) ?>"><?= icon('clock', 16) ?>All activity</a>
-      <a class="btn ghost" href="<?= h(url('settings.php#company')) ?>"><?= icon('building', 16) ?>Company address</a>
+      <a class="btn ghost" href="<?= h(settings_section_url('company')) ?>"><?= icon('building', 16) ?>Company address</a>
     </div>
   <?php endif; ?>
 </div>
@@ -384,7 +384,7 @@ endif; ?>
         <div class="branch-card-actions">
           <a class="btn ghost sm" href="<?= h(url('activities.php?branch=' . $bid)) ?>"><?= icon('clock', 14) ?>Activity</a>
           <?php if ($isHead): ?>
-            <a class="btn ghost sm" href="<?= h(url('settings.php#company')) ?>"><?= icon('pencil', 14) ?>Edit address</a>
+            <a class="btn ghost sm" href="<?= h(settings_section_url('company')) ?>"><?= icon('pencil', 14) ?>Edit address</a>
           <?php else: ?>
             <a class="btn ghost sm" href="<?= h(url('branches.php?edit=' . $bid . '#branch-form')) ?>"><?= icon('pencil', 14) ?>Edit</a>
             <form method="post" onsubmit="return confirm('Remove this branch? Staff move to Head office.');">

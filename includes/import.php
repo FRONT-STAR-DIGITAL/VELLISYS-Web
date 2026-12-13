@@ -1123,7 +1123,7 @@ function import_run(string $kind, string $tmp, string $filename): array
         }
         record_company_activity('settings', 'Imported books from Excel', [
             'detail' => implode(', ', $bits),
-            'href' => 'settings.php#import',
+            'href' => 'settings.php?section=import',
             'ref_type' => 'import',
         ]);
     }

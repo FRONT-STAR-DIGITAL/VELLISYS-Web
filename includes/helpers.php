@@ -651,7 +651,7 @@ function list_nav_keys(): array
         'p', 'sp', 'ep', 'cp', 'dp', 'ip',
         'q', 'tab', 'bucket', 'view', 'kind', 'branch',
         'range', 'from', 'to', 'status', 'filter', 'sort',
-        'company', 'category',
+        'company', 'category', 'section',
     ];
 }
 
@@ -6894,7 +6894,7 @@ function desk_notify_fee_payment(int $companyId, float $payAmount, string $curre
     if ($balance > 0.009) {
         $meta .= ' · balance ' . money($balance, $currency);
     }
-    $href = url('settings.php#finances');
+    $href = function_exists('settings_section_url') ? settings_section_url('finances') : url('settings.php?section=finances');
     $key = 'fee-pay:' . $companyId . ':' . substr(sha1($amountLabel . '|' . ($expires ?: '') . '|' . (string) company_fee_paid($company)), 0, 10);
     if (function_exists('push_notify_item')) {
         push_notify_item([
@@ -6946,7 +6946,7 @@ function desk_fee_expiry_notifications(?array $company = null, int $limit = 4): 
         push_notify_item([
             'title' => $title,
             'meta' => $meta,
-            'href' => url('settings.php#finances'),
+            'href' => settings_section_url('finances'),
             'key' => $key,
         ], 'company', $cid);
         company_fee_remind_mark_sent($cid, $milestone);
@@ -6956,7 +6956,7 @@ function desk_fee_expiry_notifications(?array $company = null, int $limit = 4): 
         'tone' => $milestone <= 5 ? 'urgent' : 'warn',
         'title' => $title,
         'meta' => $meta,
-        'href' => url('settings.php#finances'),
+        'href' => settings_section_url('finances'),
         'key' => $key,
         'sort' => '0-fee-remind-' . sprintf('%02d', $milestone),
     ]];
@@ -6998,7 +6998,7 @@ function desk_fee_payment_notifications(int $companyId, int $limit = 5): array
             'tone' => 'info',
             'title' => 'Payment received',
             'meta' => money($amt, $ccy) . ($when !== '' ? ' · ' . $when : ''),
-            'href' => url('settings.php#finances'),
+            'href' => settings_section_url('finances'),
             'key' => 'fee-pay-ledger:' . $id,
             'sort' => '0-fee-pay-' . sprintf('%010d', 1000000000 - $id),
         ];

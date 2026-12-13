@@ -34,7 +34,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $error = (string) ($made['error'] ?? 'Could not add that user.');
         } else {
             flash('Login created for ' . $made['email'] . '. Temporary password: ' . $made['password']);
-            redirect('settings.php#people');
+            redirect(settings_section_url('staff'));
         }
     } elseif ($action === 'edit_user') {
         $uid = (int) post('user_id');
@@ -56,7 +56,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $error = (string) ($saved['error'] ?? 'Could not save that user.');
             } else {
                 flash('User updated: ' . $saved['email'] . '.');
-                redirect('settings.php#people');
+                redirect(settings_section_url('staff'));
             }
         }
     } elseif ($action === 'suspend_user' || $action === 'restore_user') {
@@ -66,7 +66,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $error = (string) ($saved['error'] ?? 'Could not change that login.');
         } else {
             flash($saved['status'] === 'suspended' ? ($saved['email'] . ' is suspended and cannot sign in.') : ($saved['email'] . ' can sign in again.'));
-            redirect('settings.php#people');
+            redirect(settings_section_url('staff'));
         }
     } elseif ($action === 'delete_user') {
         $uid = (int) post('user_id');
@@ -75,7 +75,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $error = (string) ($saved['error'] ?? 'Could not delete that user.');
         } else {
             flash('Deleted login ' . $saved['email'] . '.');
-            redirect('settings.php#people');
+            redirect(settings_section_url('staff'));
         }
     } elseif ($action === 'save_user_access') {
         $uid = (int) post('user_id');
@@ -89,7 +89,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $feat = posted_user_features($access);
             db_exec('UPDATE users SET access=?, features=? WHERE id=? AND company_id=?', 'ssii', [$access, json_encode($feat, JSON_UNESCAPED_UNICODE), $uid, $cid]);
             flash('Access updated for ' . $member['email'] . '.');
-            redirect('settings.php#people');
+            redirect(settings_section_url('staff'));
         }
     } elseif ($action === 'reset_password') {
         $uid = (int) post('user_id');
@@ -102,13 +102,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } else {
             db_exec('UPDATE users SET password_hash = ? WHERE id = ?', 'si', [password_hash($newPass, PASSWORD_DEFAULT), $uid]);
             flash('Password updated for ' . $member['email'] . '.');
-            redirect('settings.php#people');
+            redirect(settings_section_url('staff'));
         }
     } elseif ($action === 'assign_branch') {
         $uid = (int) post('user_id');
         if (company_branches_enabled() && assign_user_branch($uid, post('user_branch'))) {
             flash('Branch updated.');
-            redirect('settings.php#people');
+            redirect(settings_section_url('staff'));
         } else {
             $error = 'Could not assign that branch.';
         }
@@ -124,7 +124,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 exit;
             }
             flash('Signature approved.');
-            redirect('settings.php#appearance');
+            redirect(settings_section_url('appearance'));
         } catch (Throwable $e) {
             if ($wantsJson) {
                 header('Content-Type: application/json; charset=utf-8');
@@ -138,7 +138,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         try {
             save_company_signature_upload($_FILES['signature_file'] ?? []);
             flash('Signature image saved.');
-            redirect('settings.php#appearance');
+            redirect(settings_section_url('appearance'));
         } catch (Throwable $e) {
             $error = $e->getMessage();
         }
@@ -152,13 +152,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             exit;
         }
         flash('Signature cleared. Draw it again to approve.');
-        redirect('settings.php#appearance');
+        redirect(settings_section_url('appearance'));
     } elseif ($action === 'clear_logo') {
         if (function_exists('clear_company_logo')) {
             clear_company_logo();
         }
         flash('Logo removed. Sheets use the company name until you upload another.');
-        redirect('settings.php#appearance');
+        redirect(settings_section_url('appearance'));
     } elseif ($action === 'add_time_pay') {
         // Early (or expired) renewal: days stack on remaining time via apply_company_renewal_payment.
         $co = db_one('SELECT * FROM companies WHERE id = ?', 'i', [$cid]) ?: $deskCompany;
@@ -186,21 +186,33 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 flash('No pending Add time payment to check.', 'ok');
             }
         }
-        redirect('settings.php#finances');
+        redirect(settings_section_url('finances'));
     } elseif ($action === '' || $action === 'save_brand') {
+    $saveSection = settings_normalize_section((string) post('settings_section'));
+    if ($saveSection === '') {
+        $saveSection = 'all';
+    }
+    // Partial section save: fill missing brand fields from stored values so other sections stay intact.
+    if ($saveSection !== 'all' && function_exists('settings_prepare_partial_brand_post')) {
+        settings_prepare_partial_brand_post($brand, $saveSection);
+    }
+    // Logo / signature uploads only when Appearance (or All) is being saved.
+    $allowLogoUpload = ($saveSection === 'all' || $saveSection === 'appearance');
     $color = parse_hex_color(post('brand_color'), '#82B440');
     $accent = parse_hex_color(post('brand_accent'), '#C6A15B');
     $deep = hex_shade($color, 0.52);
     $logoPath = (string) ($brand['logo_path'] ?? '');
-    $taken = branding_take_logo_upload($cid);
-    if (empty($taken['ok'])) {
-        $error = (string) ($taken['error'] ?? 'Could not save the logo file.');
-    } elseif (!empty($taken['path'])) {
-        $logoPath = $taken['path'];
+    if ($allowLogoUpload) {
+        $taken = branding_take_logo_upload($cid);
+        if (empty($taken['ok'])) {
+            $error = (string) ($taken['error'] ?? 'Could not save the logo file.');
+        } elseif (!empty($taken['path'])) {
+            $logoPath = $taken['path'];
+        }
     }
-    // Same form as logo - honour a chosen signature file when Save settings is used.
+    // Same form as logo - honour a chosen signature file when Appearance/All is saved.
     $sigErr = (int) ($_FILES['signature_file']['error'] ?? UPLOAD_ERR_NO_FILE);
-    if ($error === '' && $sigErr !== UPLOAD_ERR_NO_FILE && !empty($_FILES['signature_file']['tmp_name'])) {
+    if ($allowLogoUpload && $error === '' && $sigErr !== UPLOAD_ERR_NO_FILE && !empty($_FILES['signature_file']['tmp_name'])) {
         try {
             save_company_signature_upload($_FILES['signature_file']);
         } catch (Throwable $e) {
@@ -335,7 +347,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
     if ($error === '') {
         $tpl = array_key_exists(post('doc_template'), doc_templates()) ? post('doc_template') : 'folio';
-        if (isset($thermalWidthMm) && function_exists('db_has_column') && db_has_column(db(), 'branding', 'thermal_width_mm')) {
+        if (isset($thermalWidthMm) && ($saveSection === 'all' || $saveSection === 'printing')
+            && function_exists('db_has_column') && db_has_column(db(), 'branding', 'thermal_width_mm')) {
             db_exec(
                 'UPDATE branding SET thermal_width_mm = ? WHERE company_id = ?',
                 'ii',
@@ -348,7 +361,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             document_pdf_cache_clear_company($cid);
         }
         $tz = company_timezone_id();
-        if (db_has_column(db(), 'companies', 'timezone')) {
+        if (($saveSection === 'all' || $saveSection === 'company') && db_has_column(db(), 'companies', 'timezone')) {
             $tz = sanitize_company_timezone(post('timezone'));
             db_exec('UPDATE companies SET timezone = ? WHERE id = ?', 'si', [$tz, current_company_id()]);
             current_company(true);
@@ -363,12 +376,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 'href' => 'settings.php',
             ]);
         }
-        redirect('settings.php');
+        redirect(settings_section_url($saveSection === 'all' ? 'all' : $saveSection));
     }
     }
     if ($action === 'dismiss_welcome') {
         unset($_SESSION['branding_welcome']);
-        redirect('settings.php');
+        redirect(settings_section_url(''));
     } elseif ($action === 'import_history') {
         $kind = post('import_kind');
         $file = $_FILES['import_file'] ?? [];
@@ -385,48 +398,90 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $error = (string) ($res['error'] ?? 'Could not import that file.');
             } else {
                 flash(import_flash_message($res));
-                redirect('settings.php#import');
+                redirect(settings_section_url('import'));
             }
         }
         if ($error !== '') {
             flash($error, 'err');
-            redirect('settings.php#import');
+            redirect(settings_section_url('import'));
         }
     }
 }
 
 $b = branding();
 $settingsLogo = logo_url($b);
-$settings_save = static function (): void {
-    echo '<div class="actions settings-section-save"><button class="btn sm" type="submit" name="action" value="save_brand">' . icon('check', 14) . 'Save settings</button></div>';
+$settingsView = settings_normalize_section((string) ($_GET['section'] ?? ''));
+if ($editUserId > 0 && $settingsView === '') {
+    $settingsView = 'staff';
+}
+$settingsIsHome = ($settingsView === '');
+$settingsIsAll = ($settingsView === 'all');
+$settingsShow = static function (string $id) use ($settingsView, $settingsIsAll): bool {
+    return $settingsIsAll || $settingsView === $id;
+};
+$settingsBrandOpen = false;
+$settings_save = static function () use (&$settingsView, $settingsIsAll): void {
+    $sec = $settingsIsAll ? 'all' : $settingsView;
+    $meta = function_exists('settings_section_meta') ? settings_section_meta($sec) : null;
+    $label = $sec === 'all' ? 'settings' : (string) (($meta['label'] ?? '') !== '' ? $meta['label'] : 'settings');
+    echo '<input type="hidden" name="settings_section" value="' . h($sec) . '">';
+    echo '<div class="actions settings-section-save"><button class="btn" type="submit" name="action" value="save_brand">'
+        . icon('check', 14) . 'Save ' . h($label)
+        . '</button></div>';
 };
 layout_start('Settings', $user);
-?>
-<div class="page-head">
+if ($settingsIsHome) {
+    ?>
+<div class="page-head settings-home-head">
   <div>
     <h1><?= icon('settings') ?>Settings</h1>
-    <p class="lede">Letterhead, colours, and your currency. Client payment reminders use SMS when Vellisys has enabled credits for this desk (manual send only).</p>
+    <p class="lede">Company letterhead, staff, finances, SMS, and printing. Tap a row to open that area.</p>
   </div>
 </div>
+<?php if ($error): ?><p class="flash flash-err" style="margin:0 0 16px"><?= icon('alert', 16) ?><?= h($error) ?></p><?php endif; ?>
+<?php settings_render_landing(); ?>
+    <?php
+    layout_end();
+    return;
+}
+if ($settingsIsAll) {
+    ?>
+<div class="page-head">
+  <div>
+    <a class="settings-back" href="<?= h(settings_section_url('')) ?>"><?= icon('arrow-left', 18) ?><span>Settings</span></a>
+    <h1><?= icon('settings') ?>All Settings</h1>
+    <p class="lede">Every setting on one page. One Save at the bottom writes letterhead, colours, tax, bank, designs and printing together.</p>
+  </div>
+</div>
+    <?php
+} else {
+    settings_render_section_head($settingsView);
+}
+?>
 
 <?php if ($error): ?><p class="flash flash-err" style="margin:0 0 16px"><?= icon('alert', 16) ?><?= h($error) ?></p><?php endif; ?>
 
-<div class="settings-layout">
+<div class="settings-layout<?= $settingsIsAll ? '' : ' settings-layout-focus' ?>">
+  <?php if ($settingsIsAll): ?>
   <aside class="settings-toc">
     <a href="#account"><?= icon('lock', 16) ?>Account</a>
     <a href="#finances"><?= icon('wallet', 16) ?>Finances</a>
+    <a href="#sms"><?= icon('phone', 16) ?>SMS</a>
     <a href="#notifications"><?= icon('bell', 16) ?>Notifications</a>
-    <a href="#people"><?= icon('user', 16) ?>People</a>
+    <a href="#people"><?= icon('user', 16) ?>Staff</a>
     <a href="#appearance"><?= icon('palette', 16) ?>Appearance</a>
     <a href="#company"><?= icon('building', 16) ?>Company</a>
     <a href="#tax"><?= icon('hash', 16) ?>Tax</a>
     <a href="#bank"><?= icon('bank', 16) ?>Bank</a>
     <a href="#documents"><?= icon('invoice', 16) ?>Documents</a>
     <a href="#templates"><?= icon('palette', 16) ?>Templates</a>
+    <a href="#printing"><?= icon('print', 16) ?>Printing</a>
     <a href="#import"><?= icon('upload', 16) ?>Bring in books</a>
   </aside>
+  <?php endif; ?>
 
   <div class="settings-stack">
+    <?php if ($settingsShow('account')): ?>
     <section class="card settings-card" id="account">
       <h2><?= icon('lock') ?>Signed-in account</h2>
       <p class="lede">This is who is using the desk. Change your own password below.</p>
@@ -441,6 +496,7 @@ layout_start('Settings', $user);
         <a class="btn sm" href="<?= h(url('account.php')) ?>"><?= icon('lock', 14) ?>Change my password</a>
       </div>
     </section>
+    <?php endif; ?>
 
     <?php
       $financeCo = db_one('SELECT * FROM companies WHERE id = ?', 'i', [current_company_id()]);
@@ -467,6 +523,7 @@ layout_start('Settings', $user);
           ? company_testing_expires_at($financeCo)
           : null;
     ?>
+    <?php if ($settingsShow('finances')): ?>
     <section class="card settings-card" id="finances">
       <h2><?= icon('wallet') ?>Finances</h2>
       <p class="lede">What this desk has paid Vellisys for the system, what is still owed, and when access ends. Status shows whether you are on testing or already onboarded.</p>
@@ -475,24 +532,6 @@ layout_start('Settings', $user);
         <span class="finance-status-pill"><?= h((string) ($deskStatus['label'] ?? 'Unknown')) ?></span>
         <p class="finance-status-detail"><?= h((string) ($deskStatus['detail'] ?? '')) ?></p>
       </div>
-
-      <?php if ($financeCo && function_exists('company_sms_credits')): ?>
-        <div class="account-chip" style="margin:12px 0" id="sms">
-          <?= icon('phone', 22) ?>
-          <div>
-            <strong>SMS credits</strong>
-            <span>
-              <?= (int) company_sms_credits($financeCo) ?> remaining
-              · <?= function_exists('company_sms_enabled') && company_sms_enabled($financeCo) ? 'enabled' : 'not enabled yet' ?>
-              · <a href="<?= h(url('company_sms.php')) ?>">SMS</a>
-              <?php if (is_desk_admin()): ?>
-                · <a href="<?= h(url('company_sms_buy.php')) ?>">Load SMS</a>
-              <?php endif; ?>
-              · UGX <?= (int) (function_exists('company_sms_unit_price') ? company_sms_unit_price() : 45) ?> each
-            </span>
-          </div>
-        </div>
-      <?php endif; ?>
 
       <?php if ($financeCo && function_exists('company_efris_enabled') && company_efris_enabled($financeCo)): ?>
         <div class="account-chip" style="margin:12px 0" id="efris">
@@ -645,11 +684,43 @@ layout_start('Settings', $user);
         </div>
       <?php endif; ?>
     </section>
+    <?php endif; ?>
 
+    <?php if ($settingsShow('sms')): ?>
+    <section class="card settings-card" id="sms">
+      <h2><?= icon('phone') ?>SMS</h2>
+      <p class="lede">Buy credits and send customer reminders from this desk. Minimum load is UGX 10,000.</p>
+      <?php if ($financeCo && function_exists('company_sms_credits')): ?>
+        <div class="account-chip" style="margin:12px 0">
+          <?= icon('phone', 22) ?>
+          <div>
+            <strong>SMS credits</strong>
+            <span>
+              <?= (int) company_sms_credits($financeCo) ?> remaining
+              · <?= function_exists('company_sms_enabled') && company_sms_enabled($financeCo) ? 'enabled' : 'not enabled yet' ?>
+              · UGX <?= (int) (function_exists('company_sms_unit_price') ? company_sms_unit_price() : 45) ?> each
+            </span>
+          </div>
+        </div>
+      <?php else: ?>
+        <p class="hint">SMS credits will show here once this desk is loaded.</p>
+      <?php endif; ?>
+      <div class="settings-account-actions" style="margin-top:12px">
+        <a class="btn sm" href="<?= h(url('company_sms.php')) ?>"><?= icon('phone', 14) ?>Open SMS</a>
+        <?php if (is_desk_admin()): ?>
+          <a class="btn sm" href="<?= h(url('company_sms_buy.php')) ?>"><?= icon('wallet', 14) ?>Load SMS</a>
+        <?php endif; ?>
+      </div>
+    </section>
+    <?php endif; ?>
+
+    <?php if ($settingsShow('notifications')): ?>
     <?php render_push_settings_card(); ?>
+    <?php endif; ?>
 
+    <?php if ($settingsShow('staff')): ?>
     <section class="card settings-card" id="people">
-      <h2><?= icon('user') ?>People</h2>
+      <h2><?= icon('user') ?>Staff</h2>
       <p class="lede">This desk has <?= (int) $used ?> of <?= (int) $seats ?> login<?= $seats === 1 ? '' : 's' ?>. Vellisys sets the number. <?= h(company_plan_label()) ?> allows up to <?= (int) plan_user_limit_max($deskCompany ?: null) ?> users. Only the company admin sees profit, net profit, reports, settings, branches and activities. Use Edit to change password, branch, access and pages. You can also suspend or delete a login. Online means active in the last <?= (int) (function_exists('platform_online_window_minutes') ? platform_online_window_minutes() : 5) ?> minutes.</p>
       <?php if ($editMember): ?>
         <?php
@@ -707,7 +778,7 @@ layout_start('Settings', $user);
           <?php endif; ?>
           <div class="actions" style="margin-top:12px">
             <button class="btn sm" type="submit"><?= icon('check', 14) ?>Save user</button>
-            <a class="btn ghost sm" href="<?= h(url('settings.php#people')) ?>">Cancel</a>
+            <a class="btn ghost sm" href="<?= h(settings_section_url('staff')) ?>">Cancel</a>
           </div>
         </form>
       <?php endif; ?>
@@ -747,7 +818,7 @@ layout_start('Settings', $user);
                 <?php endif; ?>
                 <td class="row-actions">
                   <div class="actions people-user-actions">
-                    <a class="btn ghost sm" href="<?= h(url('settings.php?edit=' . (int) $m['id'] . '#people')) ?>">Edit</a>
+                    <a class="btn ghost sm" href="<?= h(settings_section_url('staff', ['edit' => (int) $m['id']])) ?>">Edit</a>
                     <?php if (($m['status'] ?? 'live') === 'suspended'): ?>
                       <form method="post">
                         <?= csrf_field() ?>
@@ -829,9 +900,17 @@ layout_start('Settings', $user);
         <p class="hint">All <?= (int) $seats ?> seats are in use. Delete a login to free a seat, or ask Vellisys to raise the limit.</p>
       <?php endif; ?>
     </section>
+    <?php endif; ?>
 
+    <?php
+      $brandSections = ['appearance', 'company', 'tax', 'bank', 'documents', 'templates', 'printing'];
+      $openBrandForm = $settingsIsAll || in_array($settingsView, $brandSections, true);
+      if ($openBrandForm):
+    ?>
     <form method="post" enctype="multipart/form-data" data-brand-form>
     <?= csrf_field() ?>
+    <?php endif; ?>
+    <?php if ($settingsShow('appearance')): ?>
     <section class="card settings-card" id="appearance">
       <h2><?= icon('palette') ?>Appearance</h2>
       <p class="lede">Logo and two brand colours. Tap a colour square to open the colour picker and choose any colour. Use Eyedrop to sample a colour from this page. Hex and R G B show the exact code.</p>
@@ -889,9 +968,11 @@ layout_start('Settings', $user);
         <span>Navigation preview</span>
         <strong><?= h($b['name']) ?></strong>
       </div>
-      <?php $settings_save(); ?>
+      <?php if (!$settingsIsAll) { $settings_save(); } ?>
     </section>
+    <?php endif; ?>
 
+    <?php if ($settingsShow('company')): ?>
     <section class="card settings-card" id="company">
       <h2><?= icon('building') ?>Company</h2>
       <p class="lede">Printed on every Head office sheet under the logo. The email here is the company contact on documents - not the sign-in emails under People. Named branches (Business and Pro) keep their own address.</p>
@@ -942,9 +1023,11 @@ layout_start('Settings', $user);
           <p class="hint">The desk clock, “today” on new sheets, and dated reports use this zone. Vellisys headquarters stays on Africa/Kampala.</p>
         </div>
       </div>
-      <?php $settings_save(); ?>
+      <?php if (!$settingsIsAll) { $settings_save(); } ?>
     </section>
+    <?php endif; ?>
 
+    <?php if ($settingsShow('tax')): ?>
     <section class="card settings-card" id="tax">
       <h2><?= icon('hash') ?>Tax</h2>
       <p class="lede">TIN and the tax number print on stationery. Name the tax your country uses and the percent charged on taxed lines. Choose whether new products and lines start with tax on; each item still has its own Y/N box. Sheets already issued keep the rate they were saved with.</p>
@@ -997,9 +1080,11 @@ layout_start('Settings', $user);
           <p class="hint">Use <code>{prefix}</code>, <code>{kind}</code> (INV, QTN, RCT…), <code>{yyyy}</code> or <code>{yy}</code>, and <code>{seq:4}</code>. Example now: <strong><?= h(format_document_number('invoice', 1, $b)) ?></strong></p>
         </div>
       </div>
-      <?php $settings_save(); ?>
+      <?php if (!$settingsIsAll) { $settings_save(); } ?>
     </section>
+    <?php endif; ?>
 
+    <?php if ($settingsShow('bank')): ?>
     <section class="card settings-card" id="bank">
       <h2><?= icon('bank') ?>Bank</h2>
       <p class="lede">Shown as the payment note on invoices unless you write something else below.</p>
@@ -1017,9 +1102,11 @@ layout_start('Settings', $user);
           <input id="account_number" name="account_number" value="<?= h($b['account_number'] ?? '') ?>">
         </div>
       </div>
-      <?php $settings_save(); ?>
+      <?php if (!$settingsIsAll) { $settings_save(); } ?>
     </section>
+    <?php endif; ?>
 
+    <?php if ($settingsShow('documents')): ?>
     <section class="card settings-card" id="documents">
       <h2><?= icon('invoice') ?>Document copy</h2>
       <label for="payment_note">Payment note on invoices</label>
@@ -1030,30 +1117,15 @@ layout_start('Settings', $user);
       <label for="receipt_comments">Default receipt comments</label>
       <textarea id="receipt_comments" name="receipt_comments" rows="3"><?= h($b['receipt_comments'] ?? '') ?></textarea>
       <p class="hint">Printed on receipts when that receipt has no comments of its own.</p>
-      <?php $settings_save(); ?>
+      <?php if (!$settingsIsAll) { $settings_save(); } ?>
     </section>
+    <?php endif; ?>
 
+    <?php if ($settingsShow('templates')): ?>
     <section class="card settings-card" id="templates">
       <h2><?= icon('palette') ?>Document designs</h2>
       <p class="lede">Layouts on white paper with black type and your brand colours. The overall design below is the company default for every sheet. You can then set quotations, invoices and receipts to their own layouts - for example Folio bar on quotations and Thermal roll on receipts - without one choice rewriting the others. Existing documents keep the design already saved on them; new ones pick up these defaults. On small screens A4 pages are scaled to fit. Thermal roll and Thermal minimal are narrow receipts for a kitchen or Bluetooth shop printer - pick 58&nbsp;mm or 80&nbsp;mm below so the slip fills the paper. Thermal minimal is text-only (no logo on top).</p>
-      <?php
-        $thermalMm = function_exists('brand_thermal_width_mm') ? brand_thermal_width_mm($b) : 58;
-      ?>
-      <fieldset class="thermal-width-pick">
-        <legend>Thermal paper width</legend>
-        <label class="check">
-          <input type="radio" name="thermal_width_mm" value="58" <?= $thermalMm === 58 ? 'checked' : '' ?>>
-          58&nbsp;mm - pocket Bluetooth printers (most handheld rolls)
-        </label>
-        <label class="check">
-          <input type="radio" name="thermal_width_mm" value="80" <?= $thermalMm === 80 ? 'checked' : '' ?>>
-          80&nbsp;mm - counter / kitchen roll printers
-        </label>
-        <p class="hint">Pocket Bluetooth printers such as the MPT&nbsp;II use 58&nbsp;mm. Choose that here so Print sends a true 58&nbsp;mm slip (not a shrunk A4 page). Counter rolls stay on 80&nbsp;mm. In the print dialog: your Bluetooth printer, margins none, scale 100% - not fit to page.</p>
-      </fieldset>
-      <label for="thanks_message">Thank you on thermal roll</label>
-      <input id="thanks_message" name="thanks_message" maxlength="120" value="<?= h(($b['thanks_message'] ?? '') !== '' ? (string) $b['thanks_message'] : 'Thank you') ?>">
-      <p class="hint">The bold line above your email and QR on the thermal receipt. Change it to whatever your clients should see (for example Thank you, or Asante sana). Leave blank to use Thank you.</p>
+      <p class="hint">Thermal paper width and the thank-you line are under <a href="<?= h(settings_section_url('printing')) ?>">Printing</a><?= $settingsIsAll ? ' (below)' : '' ?>.</p>
       <?php $letterTpls = letter_templates(true); ?>
       <label class="check">
         <input type="hidden" name="logo_bg" value="0">
@@ -1148,18 +1220,54 @@ layout_start('Settings', $user);
         <button class="btn ghost sm" type="button" data-add-template><?= icon('plus', 14) ?>Add template</button>
         Clear a custom title and save to remove it.
       </p>
-      <?php $settings_save(); ?>
+      <?php if (!$settingsIsAll) { $settings_save(); } ?>
     </section>
+    <?php endif; ?>
+
+    <?php if ($settingsShow('printing')): ?>
+    <section class="card settings-card" id="printing">
+      <h2><?= icon('print') ?>Printing</h2>
+      <p class="lede">Thermal receipt width for Bluetooth and kitchen printers. Pocket printers such as the MPT&nbsp;II use 58&nbsp;mm.</p>
+      <?php
+        $thermalMm = function_exists('brand_thermal_width_mm') ? brand_thermal_width_mm($b) : 58;
+      ?>
+      <fieldset class="thermal-width-pick">
+        <legend>Thermal paper width</legend>
+        <label class="check">
+          <input type="radio" name="thermal_width_mm" value="58" <?= $thermalMm === 58 ? 'checked' : '' ?>>
+          58&nbsp;mm - pocket Bluetooth printers (most handheld rolls)
+        </label>
+        <label class="check">
+          <input type="radio" name="thermal_width_mm" value="80" <?= $thermalMm === 80 ? 'checked' : '' ?>>
+          80&nbsp;mm - counter / kitchen roll printers
+        </label>
+        <p class="hint">Pocket Bluetooth printers such as the MPT&nbsp;II use 58&nbsp;mm. Choose that here so Print sends a true 58&nbsp;mm slip (not a shrunk A4 page). Counter rolls stay on 80&nbsp;mm. In the print dialog: your Bluetooth printer, margins none, scale 100% - not fit to page.</p>
+      </fieldset>
+      <label for="thanks_message">Thank you on thermal roll</label>
+      <input id="thanks_message" name="thanks_message" maxlength="120" value="<?= h(($b['thanks_message'] ?? '') !== '' ? (string) $b['thanks_message'] : 'Thank you') ?>">
+      <p class="hint">The bold line above your email and QR on the thermal receipt. Change it to whatever your clients should see (for example Thank you, or Asante sana). Leave blank to use Thank you.</p>
+
+      <?php if (!$settingsIsAll) { $settings_save(); } ?>
+    </section>
+    <?php endif; ?>
+
+    <?php if ($openBrandForm): ?>
+    <?php if ($settingsIsAll): ?>
     <div class="settings-save-dock">
+      <input type="hidden" name="settings_section" value="all">
       <button class="btn" type="submit" name="action" value="save_brand"><?= icon('check') ?>Save settings</button>
     </div>
-    </form>
-    <?php if ($settingsLogo !== ''): ?>
-    <form id="clear-logo-form" method="post" action="<?= h(url('settings.php')) ?>" style="display:none" aria-hidden="true">
-      <?= csrf_field() ?>
-      <input type="hidden" name="action" value="clear_logo">
+    <?php endif; ?>
     </form>
     <?php endif; ?>
+    <?php if ($settingsLogo !== '' && ($settingsShow('appearance') || $settingsIsAll)): ?>
+    <form id="clear-logo-form" method="post" action="<?= h(settings_section_url('appearance')) ?>" style="display:none" aria-hidden="true">
+      <?= csrf_field() ?>
+      <input type="hidden" name="action" value="clear_logo">
+      <input type="hidden" name="settings_section" value="appearance">
+    </form>
+    <?php endif; ?>
+    <?php if ($settingsShow('import')): ?>
     <section class="card settings-card" id="import">
       <h2><?= icon('upload') ?>Bring in books</h2>
       <p class="lede">After onboarding, drop in clients, old invoices, receipts and sales from a spreadsheet. Vellisys <strong>adds</strong> them to this desk. It does not replace what you have already issued.</p>
@@ -1201,6 +1309,7 @@ layout_start('Settings', $user);
         </div>
       </form>
     </section>
+    <?php endif; ?>
   </div>
 </div>
 <template id="tpl-proto">
