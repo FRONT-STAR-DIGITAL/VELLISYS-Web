@@ -446,9 +446,16 @@ function start_pesapal_payment(array $order): array
     }
     $plan = pricing_package((string) $order['plan']);
     if (empty($order['plan_name'])) {
-        $order['plan_name'] = (function_exists('order_is_renewal') && order_is_renewal($order))
-            ? ('renewal ' . (int) ($order['renew_days'] ?? 0) . ' days')
-            : ($plan['name'] ?? 'desk');
+        if (function_exists('order_is_renewal') && order_is_renewal($order)) {
+            $rd = (int) ($order['renew_days'] ?? 0);
+            $order['plan_name'] = 'renewal ' . (
+                function_exists('company_renewal_period_label')
+                    ? company_renewal_period_label($rd)
+                    : ($rd . ' days')
+            );
+        } else {
+            $order['plan_name'] = $plan['name'] ?? 'desk';
+        }
     }
     $sent = pesapal_submit_order($order, $auth['token'], $ipn['id']);
     if (empty($sent['ok'])) {

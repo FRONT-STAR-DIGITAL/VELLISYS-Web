@@ -9,7 +9,7 @@ function company_renewal_default_days(array $company): int
 {
     $opts = company_renewal_day_options();
     $quoted = function_exists('company_quoted_term_days') ? company_quoted_term_days($company) : 365;
-    $best = 30;
+    $best = 365;
     $bestDiff = PHP_INT_MAX;
     foreach ($opts as $d) {
         $diff = abs($d - $quoted);
@@ -18,7 +18,7 @@ function company_renewal_default_days(array $company): int
             $best = $d;
         }
     }
-    return in_array($best, $opts, true) ? $best : 30;
+    return in_array($best, $opts, true) ? $best : 365;
 }
 
 /** Desk admin contact for renewal mail / Pesapal billing. */
@@ -66,7 +66,10 @@ function company_start_renewal_checkout(array $company, array $user, int $days):
         return ['ok' => false, 'error' => (string) ($created['error'] ?? 'Could not start payment.')];
     }
     $order = $created['order'];
-    $order['plan_name'] = 'renewal ' . $days . ' days';
+    $label = function_exists('company_renewal_period_label')
+        ? company_renewal_period_label($days)
+        : ($days . ' days');
+    $order['plan_name'] = 'renewal ' . $label;
     if (!function_exists('start_pesapal_payment')) {
         return ['ok' => false, 'error' => 'Payment is unavailable right now.', 'order' => $order];
     }
@@ -109,7 +112,11 @@ function company_resume_renewal_payment(array $order): array
     if (!function_exists('start_pesapal_payment')) {
         return ['ok' => false, 'error' => 'Payment is unavailable right now.', 'order' => $order];
     }
-    $order['plan_name'] = 'renewal ' . (int) ($order['renew_days'] ?? 0) . ' days';
+    $rd = (int) ($order['renew_days'] ?? 0);
+    $label = function_exists('company_renewal_period_label')
+        ? company_renewal_period_label($rd)
+        : ($rd . ' days');
+    $order['plan_name'] = 'renewal ' . $label;
     $pay = start_pesapal_payment($order);
     if (empty($pay['ok']) || trim((string) ($pay['redirect'] ?? '')) === '') {
         return [
@@ -258,7 +265,10 @@ function company_renewal_invoice_send(array $company): array
         $merchant = function_exists('pesapal_merchant_display_name')
             ? pesapal_merchant_display_name()
             : 'FRONT STAR DIGITAL INNOVATIONS';
-        $subject = 'Vellisys renewal invoice · ' . $coName . ' · ' . $days . ' days';
+        $periodLabel = function_exists('company_renewal_period_label')
+            ? company_renewal_period_label($days)
+            : ($days . ' days');
+        $subject = 'Vellisys renewal invoice · ' . $coName . ' · ' . $periodLabel;
         $html = function_exists('vellisys_email_wrap')
             ? vellisys_email_wrap(
                 '<p style="margin:0 0 16px">Dear ' . h($contact['name']) . ',</p>'
@@ -266,7 +276,7 @@ function company_renewal_invoice_send(array $company): array
                 . ($dueLabel !== 'on expiry' ? (' (ended ' . h($dueLabel) . ')') : '')
                 . '. Renew to restore access.</p>'
                 . '<p style="margin:0 0 14px"><strong>Invoice</strong><br>'
-                . (int) $days . ' days · ' . h($amountLabel) . '<br>'
+                . h($periodLabel) . ' · ' . h($amountLabel) . '<br>'
                 . 'Due: ' . h($dueLabel) . '<br>'
                 . 'Pay to: ' . h($merchant) . ' (Pesapal)</p>'
                 . '<p style="margin:24px 0"><a href="' . h($payUrl) . '" style="display:inline-block;padding:12px 18px;background:#0b3d6e;color:#fff;text-decoration:none;border-radius:8px;font-weight:700">Pay with Pesapal</a></p>'
@@ -274,7 +284,7 @@ function company_renewal_invoice_send(array $company): array
             )
             : '<p>Renew ' . h($coName) . ': ' . h($payUrl) . '</p>';
         $text = "Dear {$contact['name']},\n\n"
-            . "Your Vellisys desk for {$coName} has expired. Renew for {$days} days ({$amountLabel}).\n"
+            . "Your Vellisys desk for {$coName} has expired. Renew for {$periodLabel} ({$amountLabel}).\n"
             . "Due: {$dueLabel}. Pay with Pesapal: {$payUrl}\n\n"
             . "Kind regards,\nVellisys\n" . product_email();
         $sent = ['ok' => false, 'error' => 'mail'];
@@ -304,7 +314,7 @@ function company_renewal_invoice_send(array $company): array
             platform_alert_add(
                 'renewal_invoice',
                 'Renewal invoice · ' . $coName,
-                $days . ' days · ' . $amountLabel . (!empty($sent['ok']) ? ' · emailed' : ' · email failed'),
+                $periodLabel . (!empty($sent['ok']) ? ' · emailed' : ' · email failed') . ' · ' . $amountLabel,
                 'admin_company.php?id=' . $cid,
                 '',
                 'urgent',

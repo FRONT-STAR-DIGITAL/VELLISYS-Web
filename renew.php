@@ -89,7 +89,7 @@ $amountLabel = function_exists('money') ? money($amount, $currency) : ($currency
       <?php if ($status === 'paid'): ?>
         <p class="lp-kicker">Paid</p>
         <h1>Renewal received</h1>
-        <p><strong><?= h($companyName) ?></strong> is renewed for <?= (int) $days ?> days. Sign in to open the desk.</p>
+        <p><strong><?= h($companyName) ?></strong> is renewed for <?= h(function_exists('company_renewal_period_label') ? company_renewal_period_label($days) : ($days . ' days')) ?>. Sign in to open the desk.</p>
         <div class="lp-cta">
           <a class="lp-btn lp-btn-solid" href="<?= h(url('login.php')) ?>">Sign in</a>
         </div>
@@ -97,9 +97,10 @@ $amountLabel = function_exists('money') ? money($amount, $currency) : ($currency
         <p class="lp-kicker">Renewal invoice</p>
         <h1>Pay to renew <?= h($companyName) ?></h1>
         <p>
-          <strong><?= (int) $days ?> days</strong> · <?= h($amountLabel) ?><br>
+          <strong><?= h(function_exists('company_renewal_period_label') ? company_renewal_period_label($days) : ($days . ' days')) ?></strong>
+          · <?= h($amountLabel) ?><br>
           Payment to <strong><?= h($merchant) ?></strong> via Pesapal.
-          Days are added from today or your current expiry (whichever is later).
+          Time is added as calendar months from today or your current expiry (whichever is later).
         </p>
         <?php if ($error !== ''): ?>
           <p class="flash flash-err" style="margin:16px 0"><?= h($error) ?></p>

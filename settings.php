@@ -579,7 +579,7 @@ layout_start('Settings', $user);
       <?php endif; ?>
 
       <?php
-        // Add time (early or after expiry): Pesapal days stack from later of today / current expiry.
+        // Add time (early or after expiry): calendar months stack from later of today / current expiry.
         $addTimeQuotes = [];
         if ($financeCo && function_exists('company_renewal_day_options') && function_exists('company_renewal_quote')) {
             foreach (company_renewal_day_options() as $d) {
@@ -589,7 +589,12 @@ layout_start('Settings', $user);
                 }
             }
         }
-        $addDefault = isset($addTimeQuotes[30]) ? 30 : (int) (array_key_first($addTimeQuotes) ?: 30);
+        $addDefault = $financeCo && function_exists('company_renewal_default_days')
+            ? company_renewal_default_days($financeCo)
+            : 365;
+        if (!isset($addTimeQuotes[$addDefault])) {
+            $addDefault = (int) (array_key_first($addTimeQuotes) ?: 365);
+        }
         $addPending = function_exists('company_renewal_pending_orders')
             ? company_renewal_pending_orders($cid, 5)
             : [];
@@ -602,10 +607,10 @@ layout_start('Settings', $user);
         }
       ?>
       <?php if ($addTimeQuotes): ?>
-        <div class="finance-add-time" style="margin-top:18px;padding-top:16px;border-top:1px solid var(--line)">
-          <h3 style="margin:0 0 8px;font-size:15px"><?= icon('calendar', 16) ?>Add time</h3>
-          <p class="hint" style="margin:0 0 12px">
-            Pay before or after expiry. Days are added on top of remaining time
+        <div class="finance-add-time">
+          <h3><?= icon('calendar', 16) ?>Add time</h3>
+          <p class="hint">
+            Pay before or after expiry. Time is added as calendar months on top of remaining time
             <?php if ($isTestingDesk): ?>
               (testing desks go live when you pay).
             <?php else: ?>
@@ -616,25 +621,22 @@ layout_start('Settings', $user);
               <?php endif; ?>).
             <?php endif; ?>
           </p>
-          <form method="post" class="form-grid" style="align-items:end">
+          <form method="post" class="finance-add-time-form">
             <?= csrf_field() ?>
             <input type="hidden" name="action" value="add_time_pay">
-            <div>
-              <label for="add_time_days">Period</label>
-              <select id="add_time_days" name="renew_days" required>
-                <?php foreach ($addTimeQuotes as $d => $q): ?>
-                  <option value="<?= (int) $d ?>"<?= (int) $d === $addDefault ? ' selected' : '' ?>>
-                    <?= (int) $d ?> days · <?= h(money((float) $q['amount'], (string) $q['currency'])) ?>
-                  </option>
-                <?php endforeach; ?>
-              </select>
-            </div>
-            <div class="actions" style="margin:0">
-              <button class="btn" type="submit"><?= icon('wallet') ?>Add time · Pay with Pesapal</button>
-            </div>
+            <label for="add_time_days">Period</label>
+            <select id="add_time_days" name="renew_days" required>
+              <?php foreach ($addTimeQuotes as $d => $q): ?>
+                <option value="<?= (int) $d ?>"<?= (int) $d === $addDefault ? ' selected' : '' ?>>
+                  <?= h(function_exists('company_renewal_period_label') ? company_renewal_period_label((int) $d) : ((int) $d . ' days')) ?>
+                  · <?= h(money((float) $q['amount'], (string) $q['currency'])) ?>
+                </option>
+              <?php endforeach; ?>
+            </select>
+            <button class="btn" type="submit"><?= icon('wallet') ?>Add time · Pay with Pesapal</button>
           </form>
           <?php if ($addPending): ?>
-            <form method="post" style="margin-top:10px">
+            <form method="post" class="finance-add-time-recheck">
               <?= csrf_field() ?>
               <input type="hidden" name="action" value="recheck_add_time">
               <button class="btn ghost sm" type="submit"><?= icon('clock', 14) ?>Check pending payment</button>

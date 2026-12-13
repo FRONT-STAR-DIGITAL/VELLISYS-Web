@@ -899,11 +899,17 @@ function sms_cron_authorized(?string $key): bool
 
 /* ── Company SMS credits (manual desk send; separate from platform admin SMS) ── */
 
-/** Commercial unit price for desk SMS packs (UGX). */
+/**
+ * Commercial unit price for desk SMS (UGX per credit).
+ * ceil(10000 / 45) = 223 SMS for the minimum load.
+ */
 const COMPANY_SMS_UNIT_PRICE = 45;
 
-/** Minimum company Load SMS purchase amount (UGX). */
+/** Minimum company Load SMS purchase amount (UGX, whole shillings). */
 const COMPANY_SMS_MIN_AMOUNT_UGX = 10000;
+
+/** Soft cap on a single Load SMS amount (UGX). */
+const COMPANY_SMS_MAX_AMOUNT_UGX = 10000000;
 
 /** Mobile-money top-up number shown on the buy page (FS Digital). */
 const COMPANY_SMS_MM_PHONE = '0779971024';
@@ -913,19 +919,39 @@ function company_sms_unit_price(): int
     return COMPANY_SMS_UNIT_PRICE;
 }
 
-/** Minimum SMS quantity for a company Load SMS purchase (ceil of min amount / unit). */
-function company_sms_min_qty(): int
+/**
+ * Credits granted for a paid UGX amount (round UP).
+ * Example: UGX 10,000 → 223; UGX 15,000 → 334 at unit price 45.
+ */
+function company_sms_credits_for_amount(int $amountUgx): int
 {
     $unit = company_sms_unit_price();
-    if ($unit < 1) {
-        return 1;
+    if ($unit < 1 || $amountUgx < 1) {
+        return 0;
     }
-    return (int) ceil(COMPANY_SMS_MIN_AMOUNT_UGX / $unit);
+    return (int) ceil($amountUgx / $unit);
+}
+
+/** Minimum SMS quantity implied by the minimum amount (ceil). */
+function company_sms_min_qty(): int
+{
+    return max(1, company_sms_credits_for_amount(COMPANY_SMS_MIN_AMOUNT_UGX));
 }
 
 function company_sms_min_amount_ugx(): int
 {
     return COMPANY_SMS_MIN_AMOUNT_UGX;
+}
+
+function company_sms_max_amount_ugx(): int
+{
+    return COMPANY_SMS_MAX_AMOUNT_UGX;
+}
+
+/** Quick-pick Load SMS amounts (UGX). */
+function company_sms_amount_presets(): array
+{
+    return [10000, 20000, 50000];
 }
 
 function company_sms_mm_phone(): string
@@ -1803,12 +1829,15 @@ function company_sms_order_by_public(string $publicId): ?array
 }
 
 /**
+ * Create a Load SMS order from a UGX amount. Credits are ceil(amount / unit);
+ * Pesapal is charged the exact whole-shilling amount entered (never client qty).
+ *
  * @return array{ok:bool,error?:string,order?:array}
  */
 function company_sms_create_order(
     array $company,
     array $user,
-    int $qty,
+    int $amountUgx,
     string $method
 ): array {
     if (function_exists('folio_ensure_company_sms_credits')) {
@@ -1819,14 +1848,14 @@ function company_sms_create_order(
     if ($companyId < 1) {
         return ['ok' => false, 'error' => 'Company not found.'];
     }
-    $minQty = company_sms_min_qty();
     $minAmount = company_sms_min_amount_ugx();
-    if ($qty < $minQty || $qty > 100000) {
+    $maxAmount = company_sms_max_amount_ugx();
+    $amountUgx = (int) $amountUgx; // whole shillings only
+    if ($amountUgx < $minAmount || $amountUgx > $maxAmount) {
         return [
             'ok' => false,
-            'error' => 'Minimum load is UGX ' . number_format($minAmount, 0, '.', ',')
-                . ' (' . $minQty . ' SMS). Enter a quantity between '
-                . $minQty . ' and 100,000.',
+            'error' => 'Enter an amount between UGX ' . number_format($minAmount, 0, '.', ',')
+                . ' and UGX ' . number_format($maxAmount, 0, '.', ',') . '.',
         ];
     }
     $method = strtolower(trim($method));
@@ -1834,14 +1863,11 @@ function company_sms_create_order(
         return ['ok' => false, 'error' => 'Pick Pesapal or mobile money.'];
     }
     $unit = company_sms_unit_price();
-    $amount = (float) ($qty * $unit);
-    if ($amount < $minAmount) {
-        return [
-            'ok' => false,
-            'error' => 'Minimum load is UGX ' . number_format($minAmount, 0, '.', ',')
-                . ' (' . $minQty . ' SMS at UGX ' . $unit . ' each).',
-        ];
+    $qty = company_sms_credits_for_amount($amountUgx);
+    if ($qty < 1) {
+        return ['ok' => false, 'error' => 'Amount is too low to buy SMS credits.'];
     }
+    $amount = (float) $amountUgx;
     $now = function_exists('desk_now') ? desk_now()->format('Y-m-d H:i:s') : date('Y-m-d H:i:s');
     $publicId = company_sms_order_public_id();
     $ref = company_sms_order_merchant_ref();

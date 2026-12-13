@@ -90,9 +90,14 @@ $status = (string) ($order['status'] ?? ($cancelled ? 'cancelled' : 'pending'));
 if ($isRenewal) {
     if ($status === 'paid') {
         $days = (int) ($order['renew_days'] ?? 0);
+        $period = $days > 0
+            ? (function_exists('company_renewal_period_label')
+                ? company_renewal_period_label($days)
+                : ($days . ' days'))
+            : '';
         flash(
             'Payment received. Your desk is renewed'
-            . ($days > 0 ? (' for ' . $days . ' days') : '')
+            . ($period !== '' ? (' for ' . $period) : '')
             . '. Thank you.',
             'ok'
         );

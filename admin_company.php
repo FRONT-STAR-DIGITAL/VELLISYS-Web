@@ -1198,12 +1198,12 @@ $locUgRegion = in_array($locRegion, uganda_regions(), true) ? $locRegion : '';
   <div style="padding:0 22px 22px">
     <?php if ($renewOrders): ?>
       <table class="grid" style="width:100%">
-        <thead><tr><th>Ref</th><th>Days</th><th>Amount</th><th>Status</th><th></th></tr></thead>
+        <thead><tr><th>Ref</th><th>Period</th><th>Amount</th><th>Status</th><th></th></tr></thead>
         <tbody>
           <?php foreach ($renewOrders as $ro): ?>
             <tr>
               <td><?= h((string) ($ro['merchant_ref'] ?? '')) ?></td>
-              <td><?= (int) ($ro['renew_days'] ?? 0) ?></td>
+              <td><?= h(function_exists('company_renewal_period_label') ? company_renewal_period_label((int) ($ro['renew_days'] ?? 0)) : ((int) ($ro['renew_days'] ?? 0) . ' days')) ?></td>
               <td><?= h(money((float) ($ro['amount'] ?? 0), (string) ($ro['currency'] ?? 'UGX'))) ?></td>
               <td><?= h((string) ($ro['status'] ?? '')) ?></td>
               <td>

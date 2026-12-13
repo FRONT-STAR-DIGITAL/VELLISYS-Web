@@ -6420,10 +6420,57 @@ function company_subscribe_admin_phone(): string
     return '+256779971024';
 }
 
-/** @return list<int> */
+/**
+ * Allowed renewal spans as approximate day keys (1 / 3 / 6 / 12 calendar months).
+ * Stored on website_orders.renew_days; applied as calendar months on payment.
+ *
+ * @return list<int>
+ */
 function company_renewal_day_options(): array
 {
-    return [7, 14, 30, 90, 180, 365];
+    return [30, 90, 180, 365];
+}
+
+/** @return list<int> Calendar-month options shown in Add time / expired gate. */
+function company_renewal_month_options(): array
+{
+    return [1, 3, 6, 12];
+}
+
+/** Map UI months → day key used for pricing + renew_days storage. */
+function company_renewal_months_to_days(int $months): int
+{
+    return match ($months) {
+        1 => 30,
+        3 => 90,
+        6 => 180,
+        12 => 365,
+        default => max(1, $months * 30),
+    };
+}
+
+/** Map stored day key → calendar months (null = legacy day-only order). */
+function company_renewal_days_to_months(int $days): ?int
+{
+    return match ($days) {
+        30 => 1,
+        90 => 3,
+        180 => 6,
+        365 => 12,
+        default => null,
+    };
+}
+
+/** Human label for a renewal day key / legacy day count. */
+function company_renewal_period_label(int $days): string
+{
+    return match ($days) {
+        30 => '1 month',
+        90 => '3 months',
+        180 => '6 months',
+        365 => '1 year',
+        default => $days . ' day' . ($days === 1 ? '' : 's'),
+    };
 }
 
 function company_quoted_term_days(array $company): int
@@ -6452,7 +6499,7 @@ function company_renewal_quote(array $company, int $days): array
 {
     $allowed = company_renewal_day_options();
     if (!in_array($days, $allowed, true)) {
-        return ['ok' => false, 'error' => 'Pick how many days to subscribe for.'];
+        return ['ok' => false, 'error' => 'Pick a renewal period (1, 3, 6 months or 1 year).'];
     }
     $currency = function_exists('company_fee_currency')
         ? company_fee_currency($company)
@@ -6628,7 +6675,15 @@ function apply_company_renewal_payment(array $order): array
     if (!$dt) {
         $dt = new DateTime($today);
     }
-    $dt->modify('+' . $days . ' days');
+    // Month options (30/90/180/365) stack as calendar months; legacy day orders keep +N days.
+    $months = function_exists('company_renewal_days_to_months')
+        ? company_renewal_days_to_months($days)
+        : null;
+    if ($months !== null && $months > 0) {
+        $dt->modify('+' . $months . ' months');
+    } else {
+        $dt->modify('+' . $days . ' days');
+    }
     $expires = $dt->format('Y-m-d');
     $feeAmount = function_exists('company_fee_amount') ? company_fee_amount($co) : (float) ($co['fee_amount'] ?? 0);
     $newPaid = round((function_exists('company_fee_paid') ? company_fee_paid($co) : (float) ($co['fee_paid'] ?? 0)) + $amount, 2);
@@ -7190,7 +7245,12 @@ function render_expired_account_pop(array $user): void
             $quotes[$d] = $q;
         }
     }
-    $defaultDays = isset($quotes[30]) ? 30 : (int) (array_key_first($quotes) ?: 30);
+    $defaultDays = function_exists('company_renewal_default_days')
+        ? company_renewal_default_days($company)
+        : (isset($quotes[365]) ? 365 : (int) (array_key_first($quotes) ?: 365));
+    if (!isset($quotes[$defaultDays])) {
+        $defaultDays = (int) (array_key_first($quotes) ?: 365);
+    }
     $openInvoice = function_exists('company_renewal_open_invoice')
         ? company_renewal_open_invoice((int) ($company['id'] ?? 0))
         : null;
@@ -7207,11 +7267,11 @@ function render_expired_account_pop(array $user): void
       <div class="expired-gate-body">
         <p>Your account has expired.</p>
         <p><strong>Reason:</strong> <?= h($reason) ?></p>
-        <p>Subscribe to continue using your desk. You can pay in installments - choose fewer days now and renew again later.</p>
+        <p>Subscribe to continue using your desk. You can pay in installments — choose a shorter period now and renew again later.</p>
 
         <?php if ($openInvoice): ?>
           <p class="expired-gate-merchant">
-            A renewal invoice for <strong><?= (int) ($openInvoice['renew_days'] ?? 0) ?> days</strong>
+            A renewal invoice for <strong><?= h(company_renewal_period_label((int) ($openInvoice['renew_days'] ?? 0))) ?></strong>
             (<?= h(money((float) ($openInvoice['amount'] ?? 0), (string) ($openInvoice['currency'] ?? 'UGX'))) ?>)
             was emailed to your desk admin.
             <?php if (function_exists('company_renewal_pay_url')): ?>
@@ -7245,7 +7305,7 @@ function render_expired_account_pop(array $user): void
 
           <section class="expired-gate-option">
             <h3>2. Pay with Pesapal</h3>
-            <p>Pay online and the system renews this desk automatically for the days you select.</p>
+            <p>Pay online and the system renews this desk automatically for the period you select (calendar months on top of remaining time).</p>
             <p class="expired-gate-merchant">Payment is received by <strong><?= h($merchant) ?></strong> (Pesapal merchant for Vellisys).</p>
             <?php if ($quotes): ?>
             <form method="post" class="expired-gate-pay" data-renew-pay="1">
@@ -7255,7 +7315,7 @@ function render_expired_account_pop(array $user): void
               <select id="renew_days" name="renew_days" required>
                 <?php foreach ($quotes as $d => $q): ?>
                   <option value="<?= (int) $d ?>"<?= (int) $d === $defaultDays ? ' selected' : '' ?>>
-                    <?= (int) $d ?> days · <?= h(money((float) $q['amount'], (string) $q['currency'])) ?>
+                    <?= h(company_renewal_period_label((int) $d)) ?> · <?= h(money((float) $q['amount'], (string) $q['currency'])) ?>
                   </option>
                 <?php endforeach; ?>
               </select>
