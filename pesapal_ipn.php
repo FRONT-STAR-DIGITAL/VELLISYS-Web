@@ -20,10 +20,8 @@ if (!$smsOrder && function_exists('company_sms_order_by_merchant') && $ref !== '
     $smsOrder = company_sms_order_by_merchant($ref);
 }
 if ($smsOrder && function_exists('company_sms_refresh_from_pesapal')) {
-    $smsOrder = company_sms_refresh_from_pesapal($smsOrder);
-    if (($smsOrder['status'] ?? '') === 'paid' && function_exists('company_sms_apply_paid_order')) {
-        company_sms_apply_paid_order($smsOrder, 0, 'Pesapal IPN');
-    }
+    // refresh_from_pesapal → apply_order_status('paid') already credits once.
+    company_sms_refresh_from_pesapal($smsOrder);
 } else {
     $order = $tracking !== '' ? order_by_tracking($tracking) : null;
     if (!$order && $ref !== '') {

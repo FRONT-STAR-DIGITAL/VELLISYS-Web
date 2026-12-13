@@ -36,8 +36,10 @@ function pesapal_request(string $method, string $path, ?array $body = null, stri
         CURLOPT_RETURNTRANSFER => true,
         CURLOPT_CUSTOMREQUEST => $method,
         CURLOPT_HTTPHEADER => $headers,
-        CURLOPT_TIMEOUT => 4,
-        CURLOPT_CONNECTTIMEOUT => 2,
+        // Auth + IPN + SubmitOrder are sequential; 4s was aborting before Pesapal
+        // returned redirect_url, so "Pay with Pesapal" looked dead after the form posted.
+        CURLOPT_TIMEOUT => 30,
+        CURLOPT_CONNECTTIMEOUT => 10,
         CURLOPT_NOSIGNAL => true,
     ];
     if ($body !== null) {

@@ -1938,7 +1938,30 @@ function company_sms_start_pesapal(array $order, array $company, array $user): a
     $redirect = (string) ($res['body']['redirect_url'] ?? '');
     $tracking = (string) ($res['body']['order_tracking_id'] ?? '');
     if ($redirect === '' || $tracking === '') {
-        return ['ok' => false, 'error' => (string) ($res['body']['message'] ?? $res['error'] ?: 'Pesapal did not return a payment page.')];
+        $err = trim((string) ($res['body']['message'] ?? ''));
+        if ($err === '') {
+            $err = trim((string) ($res['error'] ?? ''));
+        }
+        if ($err === '') {
+            $err = 'Pesapal did not return a payment page.';
+        }
+        if (!empty($res['code']) && (int) $res['code'] >= 400) {
+            $err .= ' (HTTP ' . (int) $res['code'] . ')';
+        }
+        try {
+            $nowErr = function_exists('desk_now') ? desk_now()->format('Y-m-d H:i:s') : date('Y-m-d H:i:s');
+            db_exec(
+                'UPDATE company_sms_orders SET last_error=?, updated_at=? WHERE id=?',
+                'ssi',
+                [
+                    function_exists('mb_substr') ? mb_substr($err, 0, 255) : substr($err, 0, 255),
+                    $nowErr,
+                    (int) ($order['id'] ?? 0),
+                ]
+            );
+        } catch (Throwable $e) {
+        }
+        return ['ok' => false, 'error' => $err];
     }
     $now = function_exists('desk_now') ? desk_now()->format('Y-m-d H:i:s') : date('Y-m-d H:i:s');
     try {
@@ -1996,6 +2019,7 @@ function company_sms_notify_phone_pending(array $order, array $company): void
 
 /**
  * Apply paid status and credit the company once (Pesapal or admin confirm).
+ * Claim is atomic via schema_meta insert so IPN + callback cannot double-credit.
  *
  * @return array{ok:bool,error?:string,order?:array,credits?:int}
  */
@@ -2015,37 +2039,54 @@ function company_sms_apply_paid_order(array $order, int $confirmedBy = 0, string
         return ['ok' => false, 'error' => 'SMS order is incomplete.'];
     }
     $flag = 'sms_paid:' . $id;
+    $claimed = false;
     try {
         $done = db_one('SELECT v FROM schema_meta WHERE k = ?', 's', [$flag]);
         if ($done) {
+            if (($fresh['status'] ?? '') !== 'paid') {
+                $nowFix = function_exists('desk_now') ? desk_now()->format('Y-m-d H:i:s') : date('Y-m-d H:i:s');
+                db_exec(
+                    'UPDATE company_sms_orders SET status=?, paid_at=COALESCE(paid_at,?), updated_at=? WHERE id=? AND status <> ?',
+                    'sssis',
+                    ['paid', $nowFix, $nowFix, $id, 'paid']
+                );
+                $fresh = company_sms_order_by_id($id) ?: $fresh;
+            }
             return ['ok' => true, 'order' => $fresh];
         }
+        // INSERT (not REPLACE) — duplicate key means another request already claimed credit.
+        db_exec("INSERT INTO schema_meta (k, v) VALUES (?, '1')", 's', [$flag]);
+        $claimed = true;
     } catch (Throwable $e) {
-        // continue
+        if (!$claimed) {
+            $fresh = company_sms_order_by_id($id) ?: $fresh;
+            return ['ok' => true, 'order' => $fresh];
+        }
     }
     $credited = company_sms_credit_pack($cid, $qty, $note !== '' ? $note : 'SMS pack');
     if (empty($credited['ok'])) {
+        try {
+            db_exec('DELETE FROM schema_meta WHERE k = ?', 's', [$flag]);
+        } catch (Throwable $e) {
+        }
         return ['ok' => false, 'error' => (string) ($credited['error'] ?? 'Could not credit SMS.')];
     }
     $now = function_exists('desk_now') ? desk_now()->format('Y-m-d H:i:s') : date('Y-m-d H:i:s');
     try {
         db_exec(
-            'UPDATE company_sms_orders SET status=?, paid_at=?, confirmed_by=?, note=?, last_error=?, updated_at=? WHERE id=? AND status <> ?',
-            'ssisssis',
+            'UPDATE company_sms_orders SET status=?, paid_at=?, confirmed_by=?, note=?, last_error=?, updated_at=? WHERE id=?',
+            'ssisssi',
             [
                 'paid',
                 $now,
                 max(0, $confirmedBy),
-                mb_substr($note, 0, 255),
+                function_exists('mb_substr') ? mb_substr($note, 0, 255) : substr($note, 0, 255),
                 '',
                 $now,
                 $id,
-                'paid',
             ]
         );
-        db_exec("REPLACE INTO schema_meta (k, v) VALUES (?, '1')", 's', [$flag]);
     } catch (Throwable $e) {
-        // Credits already applied; still try to mark paid.
         try {
             db_exec(
                 'UPDATE company_sms_orders SET status=?, paid_at=?, confirmed_by=?, updated_at=? WHERE id=?',
@@ -2111,6 +2152,50 @@ function company_sms_refresh_from_pesapal(array $order): array
         return $order;
     }
     return company_sms_apply_order_status($order, (string) $st['status']);
+}
+
+/**
+ * Pending Pesapal SMS packs for a desk (for return-page / manual recheck).
+ *
+ * @return list<array<string,mixed>>
+ */
+function company_sms_pending_pesapal_orders(int $companyId, int $limit = 10): array
+{
+    if ($companyId < 1) {
+        return [];
+    }
+    try {
+        return db_all(
+            "SELECT * FROM company_sms_orders
+             WHERE company_id = ? AND method = 'pesapal' AND status = 'pending'
+               AND pesapal_tracking <> ''
+             ORDER BY id DESC
+             LIMIT " . (int) max(1, min(50, $limit)),
+            'i',
+            [$companyId]
+        );
+    } catch (Throwable $e) {
+        return [];
+    }
+}
+
+/**
+ * Recheck every pending Pesapal SMS order for this company (IPN may be delayed).
+ *
+ * @return array{checked:int,paid:int,orders:list<array>}
+ */
+function company_sms_recheck_pending_pesapal(int $companyId): array
+{
+    $stats = ['checked' => 0, 'paid' => 0, 'orders' => []];
+    foreach (company_sms_pending_pesapal_orders($companyId) as $order) {
+        $stats['checked']++;
+        $fresh = company_sms_refresh_from_pesapal($order);
+        if (($fresh['status'] ?? '') === 'paid') {
+            $stats['paid']++;
+        }
+        $stats['orders'][] = $fresh;
+    }
+    return $stats;
 }
 
 /**

@@ -54,7 +54,10 @@ if ($smsOrder) {
         }
         redirect('login.php?next=company_sms_buy.php');
     }
-    flash('SMS payment is still processing. Credits appear when Pesapal confirms.', 'ok');
+    flash(
+        'SMS payment is still processing. Open SMS and tap Check payment if credits are not there yet — we also credit when you return here after Pesapal confirms.',
+        'ok'
+    );
     if (current_user()) {
         redirect('company_sms.php');
     }

@@ -56,6 +56,25 @@ if ($hubMode) {
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         csrf_check();
         $action = post('action');
+        if ($action === 'recheck_pesapal' && is_desk_admin()) {
+            $recheck = company_sms_recheck_pending_pesapal($cid);
+            if ($recheck['paid'] > 0) {
+                $company = current_company(true) ?: $company;
+                $credits = company_sms_credits($company);
+                flash(
+                    'Pesapal confirmed '
+                    . (int) $recheck['paid'] . ' payment'
+                    . ($recheck['paid'] === 1 ? '' : 's')
+                    . '. You now have ' . (int) $credits . ' SMS left.',
+                    'ok'
+                );
+            } elseif ($recheck['checked'] > 0) {
+                flash('No new Pesapal confirmation yet. If you paid, wait a minute and check again.', 'ok');
+            } else {
+                flash('No pending Pesapal SMS payments to check.', 'ok');
+            }
+            redirect('company_sms.php');
+        }
         if ($action === 'compose') {
             if (!$enabled) {
                 flash('Load SMS credits first to enable sending.', 'err');
@@ -78,6 +97,26 @@ if ($hubMode) {
             flash((string) ($sent['error'] ?? 'SMS failed.'), 'err');
             $composePhone = trim(post('to_phone'));
             $composeBody = trim(post('message'));
+        }
+    }
+
+    // Auto-recheck pending Pesapal packs when the hub opens (covers delayed IPN).
+    $pendingPesapal = [];
+    if (is_desk_admin() && function_exists('company_sms_pending_pesapal_orders')) {
+        $pendingPesapal = company_sms_pending_pesapal_orders($cid);
+        if ($pendingPesapal) {
+            $auto = company_sms_recheck_pending_pesapal($cid);
+            if ($auto['paid'] > 0) {
+                $company = current_company(true) ?: $company;
+                $credits = company_sms_credits($company);
+                $enabled = company_sms_enabled($company);
+                flash(
+                    'Pesapal payment confirmed. '
+                    . (int) $credits . ' SMS left on your desk.',
+                    'ok'
+                );
+            }
+            $pendingPesapal = company_sms_pending_pesapal_orders($cid);
         }
     }
 
@@ -490,6 +529,33 @@ body.sms-log-modal-open { overflow: hidden; }
     <?php endif; ?>
   </div>
 </div>
+
+<?php if (!empty($pendingPesapal) && is_desk_admin()): ?>
+  <div class="card form-wide sms-hub" style="margin-bottom:16px">
+    <div class="sms-hub-compose-form" style="padding-top:14px">
+      <p class="flash" style="margin:0">
+        <?= icon('clock', 16) ?>
+        <?= count($pendingPesapal) ?> Pesapal SMS payment<?= count($pendingPesapal) === 1 ? '' : 's' ?> still pending.
+        If you already paid, tap Check payment — credits appear when Pesapal confirms (even if the notification was delayed).
+      </p>
+      <ul class="hint" style="margin:12px 0 0;padding-left:18px">
+        <?php foreach ($pendingPesapal as $po): ?>
+          <li>
+            <?= (int) ($po['qty'] ?? 0) ?> SMS ·
+            <?= h(money((float) ($po['amount_ugx'] ?? 0), 'UGX')) ?> ·
+            <?= h((string) ($po['merchant_ref'] ?? '')) ?>
+          </li>
+        <?php endforeach; ?>
+      </ul>
+      <form method="post" class="actions sms-hub-actions" style="margin-top:14px">
+        <?= csrf_field() ?>
+        <input type="hidden" name="action" value="recheck_pesapal">
+        <button class="btn" type="submit"><?= icon('clock') ?>Check payment</button>
+        <a class="btn ghost" href="<?= h(url('company_sms_buy.php')) ?>">Load more SMS</a>
+      </form>
+    </div>
+  </div>
+<?php endif; ?>
 
 <?php if (!$enabled): ?>
   <div class="card form-wide sms-hub" style="margin-bottom:16px">

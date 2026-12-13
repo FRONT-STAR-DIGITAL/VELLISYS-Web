@@ -121,9 +121,46 @@ window.vellisysPiePercentPlugins = function () {
     var method = (form.getAttribute('method') || form.method || 'get').toLowerCase();
     return method === 'post';
   }
-  function lockForm(form) {
+  /**
+   * Capture-phase submit handlers that disable the clicked button drop its
+   * name/value from the POST (HTML skips disabled controls). Forms that rely
+   * on button name="action" value="…" (Load SMS → Pesapal, settings, admin)
+   * then look dead. Mirror the submitter into a hidden field first.
+   */
+  function preserveSubmitter(form, submitter) {
+    if (!form || !submitter || !submitter.name) return;
+    var name = String(submitter.name);
+    var value = submitter.value == null ? '' : String(submitter.value);
+    var existing = form.querySelectorAll('input[data-submitter-preserve="1"]');
+    for (var i = 0; i < existing.length; i++) {
+      if (existing[i].name === name) existing[i].remove();
+    }
+    var input = document.createElement('input');
+    input.type = 'hidden';
+    input.name = name;
+    input.value = value;
+    input.setAttribute('data-submitter-preserve', '1');
+    form.appendChild(input);
+  }
+  function resolveSubmitter(form, event) {
+    if (event && event.submitter) return event.submitter;
+    try {
+      var ae = document.activeElement;
+      if (ae && ae.form === form) {
+        var type = (ae.getAttribute('type') || ae.type || '').toLowerCase();
+        if (ae.tagName === 'BUTTON' || type === 'submit' || type === 'image') return ae;
+      }
+    } catch (err) {}
+    if (form && form._vellisysLastSubmitter && form._vellisysLastSubmitter.form === form) {
+      return form._vellisysLastSubmitter;
+    }
+    // Implicit submit (Enter in an input) uses the first submit control.
+    return form ? form.querySelector('button[type="submit"], input[type="submit"], button:not([type])') : null;
+  }
+  function lockForm(form, submitter) {
     if (!isPostForm(form)) return false;
     if (form.dataset.submitting === '1') return true;
+    preserveSubmitter(form, submitter || resolveSubmitter(form, null));
     form.dataset.submitting = '1';
     var buttons = form.querySelectorAll('button[type="submit"], input[type="submit"]');
     for (var i = 0; i < buttons.length; i++) {
@@ -140,6 +177,10 @@ window.vellisysPiePercentPlugins = function () {
     for (var i = 0; i < buttons.length; i++) {
       buttons[i].disabled = false;
       buttons[i].removeAttribute('aria-busy');
+    }
+    var preserved = form.querySelectorAll('input[data-submitter-preserve="1"]');
+    for (var j = 0; j < preserved.length; j++) {
+      preserved[j].remove();
     }
   }
   function formHasFiles(form) {
@@ -201,8 +242,9 @@ window.vellisysPiePercentPlugins = function () {
   document.addEventListener('submit', function (e) {
     var form = e.target;
     if (!(form instanceof HTMLFormElement)) return;
+    var submitter = resolveSubmitter(form, e);
     if (form.getAttribute('data-no-upload-progress') === '1') {
-      if (lockForm(form)) {
+      if (lockForm(form, submitter)) {
         e.preventDefault();
         e.stopPropagation();
       }
@@ -221,7 +263,7 @@ window.vellisysPiePercentPlugins = function () {
       }
       e.preventDefault();
       e.stopPropagation();
-      lockForm(form);
+      lockForm(form, submitter);
       form.dataset.uploadProgress = '1';
       var action = form.getAttribute('action') || window.location.href;
       var method = (form.getAttribute('method') || 'post').toUpperCase();
@@ -273,16 +315,17 @@ window.vellisysPiePercentPlugins = function () {
       }
       return;
     }
-    if (lockForm(form)) {
+    if (lockForm(form, submitter)) {
       e.preventDefault();
       e.stopPropagation();
     }
   }, true);
   document.addEventListener('click', function (e) {
-    var btn = e.target && e.target.closest ? e.target.closest('button[type="submit"], input[type="submit"]') : null;
+    var btn = e.target && e.target.closest ? e.target.closest('button[type="submit"], input[type="submit"], button:not([type])') : null;
     if (!btn || btn.disabled) return;
     var form = btn.form || (btn.closest ? btn.closest('form') : null);
     if (!form || !isPostForm(form)) return;
+    form._vellisysLastSubmitter = btn;
     if (form.dataset.submitting === '1') {
       e.preventDefault();
       e.stopPropagation();

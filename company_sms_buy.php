@@ -35,7 +35,9 @@ $amount = $qty * $unit;
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     csrf_check();
-    $action = post('action');
+    // Hidden field is authoritative (survives the double-submit button lock in app.js).
+    // Fall back to the submit button name for older posts.
+    $action = strtolower(trim((string) (post('action') ?: '')));
     $qty = max(0, (int) post('qty'));
     if ($qty > 100000) {
         $qty = 100000;
@@ -59,10 +61,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         $pay = company_sms_start_pesapal($created['order'], $company, $user);
         if (empty($pay['ok']) || trim((string) ($pay['redirect'] ?? '')) === '') {
-            flash((string) ($pay['error'] ?? 'Pesapal did not open. Try mobile money or call support.'), 'err');
+            $err = trim((string) ($pay['error'] ?? ''));
+            if ($err === '') {
+                $err = 'Pesapal did not open a payment page. Check the desk email on your login, try again, or pay with mobile money.';
+            }
+            flash($err, 'err');
             redirect('company_sms_buy.php?qty=' . $qty);
         }
-        redirect((string) $pay['redirect']);
+        $redirectUrl = trim((string) $pay['redirect']);
+        if (!preg_match('#^https?://#i', $redirectUrl)) {
+            flash('Pesapal returned an invalid payment link. Try again or use mobile money.', 'err');
+            redirect('company_sms_buy.php?qty=' . $qty);
+        }
+        redirect($redirectUrl);
     }
 
     if ($action === 'pay_phone') {
@@ -80,7 +91,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         redirect('company_sms.php');
     }
 
-    flash('Pick Pesapal or mobile money.', 'err');
+    flash(
+        'Choose Pay with Pesapal or mobile money. If the button did nothing, refresh and try again.',
+        'err'
+    );
     redirect('company_sms_buy.php?qty=' . $qty);
 }
 
@@ -102,8 +116,9 @@ layout_start('Load SMS', $user);
   </div>
 </div>
 
-<form class="card form-wide" method="post" id="sms-buy">
+<form class="card form-wide" method="post" id="sms-buy" data-sms-buy="1">
   <?= csrf_field() ?>
+  <input type="hidden" name="action" id="sms-buy-action" value="">
   <div class="card-head"><h2><?= icon('phone', 16) ?>Quantity</h2></div>
   <div style="padding:0 22px 8px">
     <label for="qty">How many SMS?</label>
@@ -121,7 +136,7 @@ layout_start('Load SMS', $user);
       <p class="hint" style="margin:0 0 12px">
         Pay online. Credits are added automatically when Pesapal confirms payment to <?= h($merchant) ?>.
       </p>
-      <button class="btn" type="submit" name="action" value="pay_pesapal"><?= icon('wallet') ?>Pay with Pesapal</button>
+      <button class="btn" type="submit" data-sms-action="pay_pesapal"><?= icon('wallet') ?>Pay with Pesapal</button>
     </div>
     <div class="card" style="margin:0;padding:16px;box-shadow:none">
       <h3 style="margin:0 0 8px;font-size:15px"><?= icon('phone', 16) ?>Mobile money</h3>
@@ -130,22 +145,56 @@ layout_start('Load SMS', $user);
         <a href="tel:+256<?= h(ltrim(preg_replace('/\D+/', '', $mmPhone) ?? '', '0')) ?>"><strong><?= h($mmPhone) ?></strong></a>.
         We create a pending order and notify Super Admin - they confirm and top up. No automatic deposit detection.
       </p>
-      <button class="btn ghost" type="submit" name="action" value="pay_phone"><?= icon('send') ?>I will pay <?= h($mmPhone) ?></button>
+      <button class="btn ghost" type="submit" data-sms-action="pay_phone"><?= icon('send') ?>I will pay <?= h($mmPhone) ?></button>
     </div>
   </div>
 </form>
 <script>
 (function () {
+  var form = document.getElementById('sms-buy');
   var qty = document.getElementById('qty');
-  if (!qty) return;
-  qty.addEventListener('input', function () {
-    var u = <?= (int) $unit ?>;
-    var q = parseInt(qty.value || '0', 10) || 0;
-    var label = 'UGX ' + (q * u).toLocaleString('en-UG');
-    var a = document.getElementById('sms-amount');
-    var m = document.getElementById('sms-mm-amt');
-    if (a) a.textContent = label;
-    if (m) m.textContent = label;
+  var action = document.getElementById('sms-buy-action');
+  if (qty) {
+    qty.addEventListener('input', function () {
+      var u = <?= (int) $unit ?>;
+      var q = parseInt(qty.value || '0', 10) || 0;
+      var label = 'UGX ' + (q * u).toLocaleString('en-UG');
+      var a = document.getElementById('sms-amount');
+      var m = document.getElementById('sms-mm-amt');
+      if (a) a.textContent = label;
+      if (m) m.textContent = label;
+    });
+  }
+  if (!form || !action) return;
+  function setAction(value) {
+    action.value = value || '';
+  }
+  form.addEventListener('click', function (e) {
+    var btn = e.target && e.target.closest ? e.target.closest('[data-sms-action]') : null;
+    if (btn) setAction(btn.getAttribute('data-sms-action') || '');
+  }, true);
+  form.addEventListener('submit', function (e) {
+    if (!action.value) {
+      var btn = e.submitter && e.submitter.getAttribute
+        ? e.submitter
+        : form.querySelector('[data-sms-action]');
+      if (btn) setAction(btn.getAttribute('data-sms-action') || 'pay_pesapal');
+      else setAction('pay_pesapal');
+    }
+    if (!action.value) {
+      e.preventDefault();
+      window.alert('Choose Pay with Pesapal or mobile money.');
+      return;
+    }
+    var busy = form.querySelector('[data-sms-action="' + action.value + '"]');
+    if (busy) {
+      var icon = busy.querySelector('svg');
+      busy.textContent = '';
+      if (icon) busy.appendChild(icon);
+      busy.appendChild(document.createTextNode(
+        action.value === 'pay_pesapal' ? ' Opening Pesapal…' : ' Saving…'
+      ));
+    }
   });
 })();
 </script>
