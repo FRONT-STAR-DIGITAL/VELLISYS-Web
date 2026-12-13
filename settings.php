@@ -159,6 +159,34 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         flash('Logo removed. Sheets use the company name until you upload another.');
         redirect('settings.php#appearance');
+    } elseif ($action === 'add_time_pay') {
+        // Early (or expired) renewal: days stack on remaining time via apply_company_renewal_payment.
+        $co = db_one('SELECT * FROM companies WHERE id = ?', 'i', [$cid]) ?: $deskCompany;
+        if (!$co) {
+            $error = 'Company not found.';
+        } elseif (!function_exists('company_start_renewal_checkout')) {
+            $error = 'Payment is unavailable right now.';
+        } else {
+            $days = (int) post('renew_days');
+            $pay = company_start_renewal_checkout($co, $user, $days);
+            if (empty($pay['ok']) || trim((string) ($pay['redirect'] ?? '')) === '') {
+                $error = (string) ($pay['error'] ?? 'Pesapal did not open. Try again or call support.');
+            } else {
+                redirect((string) $pay['redirect']);
+            }
+        }
+    } elseif ($action === 'recheck_add_time') {
+        if (function_exists('company_renewal_recheck_pending')) {
+            $re = company_renewal_recheck_pending($cid);
+            if ($re['paid'] > 0) {
+                flash('Payment confirmed. Extra time was added to this desk.', 'ok');
+            } elseif ($re['checked'] > 0) {
+                flash('No new Pesapal confirmation yet. If you paid, wait a minute and check again.', 'ok');
+            } else {
+                flash('No pending Add time payment to check.', 'ok');
+            }
+        }
+        redirect('settings.php#finances');
     } elseif ($action === '' || $action === 'save_brand') {
     $color = parse_hex_color(post('brand_color'), '#82B440');
     $accent = parse_hex_color(post('brand_accent'), '#C6A15B');
@@ -548,6 +576,71 @@ layout_start('Settings', $user);
           <?= h($expiryWhen) ?><?= $paidFrom !== '' ? ' · Term started ' . h(format_date($paidFrom)) : '' ?>.
           Figures come from the Vellisys paid term on this company. Ask Vellisys if something looks wrong.
         </p>
+      <?php endif; ?>
+
+      <?php
+        // Add time (early or after expiry): Pesapal days stack from later of today / current expiry.
+        $addTimeQuotes = [];
+        if ($financeCo && function_exists('company_renewal_day_options') && function_exists('company_renewal_quote')) {
+            foreach (company_renewal_day_options() as $d) {
+                $q = company_renewal_quote($financeCo, $d);
+                if (!empty($q['ok'])) {
+                    $addTimeQuotes[$d] = $q;
+                }
+            }
+        }
+        $addDefault = isset($addTimeQuotes[30]) ? 30 : (int) (array_key_first($addTimeQuotes) ?: 30);
+        $addPending = function_exists('company_renewal_pending_orders')
+            ? company_renewal_pending_orders($cid, 5)
+            : [];
+        $addDaysLeft = $financeCo && function_exists('company_days_left')
+            ? company_days_left(company_expires_on($financeCo))
+            : null;
+        if ($isTestingDesk && $testingExp && function_exists('desk_now')) {
+            $secs = $testingExp->getTimestamp() - desk_now()->getTimestamp();
+            $addDaysLeft = (int) floor($secs / 86400);
+        }
+      ?>
+      <?php if ($addTimeQuotes): ?>
+        <div class="finance-add-time" style="margin-top:18px;padding-top:16px;border-top:1px solid var(--line)">
+          <h3 style="margin:0 0 8px;font-size:15px"><?= icon('calendar', 16) ?>Add time</h3>
+          <p class="hint" style="margin:0 0 12px">
+            Pay before or after expiry. Days are added on top of remaining time
+            <?php if ($isTestingDesk): ?>
+              (testing desks go live when you pay).
+            <?php else: ?>
+              (current expiry
+              <?= $expiresOn ? h(format_date($expiresOn)) : 'not set' ?>
+              <?php if ($addDaysLeft !== null): ?>
+                · <?= (int) $addDaysLeft ?> day<?= $addDaysLeft === 1 ? '' : 's' ?> left
+              <?php endif; ?>).
+            <?php endif; ?>
+          </p>
+          <form method="post" class="form-grid" style="align-items:end">
+            <?= csrf_field() ?>
+            <input type="hidden" name="action" value="add_time_pay">
+            <div>
+              <label for="add_time_days">Period</label>
+              <select id="add_time_days" name="renew_days" required>
+                <?php foreach ($addTimeQuotes as $d => $q): ?>
+                  <option value="<?= (int) $d ?>"<?= (int) $d === $addDefault ? ' selected' : '' ?>>
+                    <?= (int) $d ?> days · <?= h(money((float) $q['amount'], (string) $q['currency'])) ?>
+                  </option>
+                <?php endforeach; ?>
+              </select>
+            </div>
+            <div class="actions" style="margin:0">
+              <button class="btn" type="submit"><?= icon('wallet') ?>Add time · Pay with Pesapal</button>
+            </div>
+          </form>
+          <?php if ($addPending): ?>
+            <form method="post" style="margin-top:10px">
+              <?= csrf_field() ?>
+              <input type="hidden" name="action" value="recheck_add_time">
+              <button class="btn ghost sm" type="submit"><?= icon('clock', 14) ?>Check pending payment</button>
+            </form>
+          <?php endif; ?>
+        </div>
       <?php endif; ?>
     </section>
 

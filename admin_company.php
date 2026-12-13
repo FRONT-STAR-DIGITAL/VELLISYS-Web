@@ -446,6 +446,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if (function_exists('db_has_column') && db_has_column(db(), 'companies', 'sms_remind_sent')) {
                 $remindClear .= ', sms_remind_sent=NULL';
             }
+            if (function_exists('db_has_column') && db_has_column(db(), 'companies', 'sms_expired_for')) {
+                $remindClear .= ', sms_expired_for=NULL, sms_expired_sent_at=NULL, sms_expired_tried_at=NULL';
+            }
+            if (function_exists('db_has_column') && db_has_column(db(), 'companies', 'renewal_invoice_for')) {
+                $remindClear .= ', renewal_invoice_for=NULL, renewal_invoice_sent_at=NULL';
+            }
             db_exec(
                 'UPDATE companies SET paid_term=?, paid_unit=?, paid_from=?, expires_at=?, renewal_notice_sent_at=NULL'
                 . $remindClear . ', fee_amount=?, fee_paid=?, fee_currency=? WHERE id=?',
@@ -1164,6 +1170,68 @@ $locUgRegion = in_array($locRegion, uganda_regions(), true) ? $locRegion : '';
     <?php endif; ?>
   </div>
 </form>
+<?php
+  $renewOrders = [];
+  $renewNotices = [];
+  try {
+      $renewOrders = db_all(
+          "SELECT * FROM website_orders WHERE company_id = ? AND purpose = 'renewal' ORDER BY id DESC LIMIT 12",
+          'i',
+          [$id]
+      );
+  } catch (Throwable $e) {
+      $renewOrders = [];
+  }
+  try {
+      $renewNotices = db_all(
+          'SELECT * FROM renewal_notices WHERE company_id = ? ORDER BY id DESC LIMIT 8',
+          'i',
+          [$id]
+      );
+  } catch (Throwable $e) {
+      $renewNotices = [];
+  }
+?>
+<?php if ($renewOrders || $renewNotices): ?>
+<div class="card form-wide" style="margin-top:12px" id="renewal-invoices">
+  <div class="card-head"><h2><?= icon('wallet', 16) ?>Renewal invoices &amp; Pesapal</h2></div>
+  <div style="padding:0 22px 22px">
+    <?php if ($renewOrders): ?>
+      <table class="grid" style="width:100%">
+        <thead><tr><th>Ref</th><th>Days</th><th>Amount</th><th>Status</th><th></th></tr></thead>
+        <tbody>
+          <?php foreach ($renewOrders as $ro): ?>
+            <tr>
+              <td><?= h((string) ($ro['merchant_ref'] ?? '')) ?></td>
+              <td><?= (int) ($ro['renew_days'] ?? 0) ?></td>
+              <td><?= h(money((float) ($ro['amount'] ?? 0), (string) ($ro['currency'] ?? 'UGX'))) ?></td>
+              <td><?= h((string) ($ro['status'] ?? '')) ?></td>
+              <td>
+                <?php if (function_exists('company_renewal_pay_url') && in_array(($ro['status'] ?? ''), ['pending', 'draft'], true)): ?>
+                  <a href="<?= h(company_renewal_pay_url($ro)) ?>" target="_blank" rel="noopener">Pay link</a>
+                <?php endif; ?>
+              </td>
+            </tr>
+          <?php endforeach; ?>
+        </tbody>
+      </table>
+    <?php endif; ?>
+    <?php if ($renewNotices): ?>
+      <p class="hint" style="margin-top:14px">Expiry invoice emails (from <?= h(product_email()) ?>):</p>
+      <ul class="hint" style="margin:0;padding-left:18px">
+        <?php foreach ($renewNotices as $rn): ?>
+          <li>
+            <?= h((string) ($rn['created_at'] ?? '')) ?> ·
+            <?= h((string) ($rn['to_email'] ?? '')) ?> ·
+            <?= h((string) ($rn['status'] ?? '')) ?> ·
+            <?= h((string) ($rn['subject'] ?? '')) ?>
+          </li>
+        <?php endforeach; ?>
+      </ul>
+    <?php endif; ?>
+  </div>
+</div>
+<?php endif; ?>
 <form class="card form-wide" method="post" style="margin-top:12px" id="extend-days">
   <?= csrf_field() ?>
   <input type="hidden" name="id" value="<?= $id ?>">

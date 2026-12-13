@@ -6286,6 +6286,12 @@ function company_extend_expiry_days(int $companyId, int $days): array
     if (function_exists('db_has_column') && db_has_column(db(), 'companies', 'sms_remind_sent')) {
         $remindClear .= ', sms_remind_sent=NULL';
     }
+    if (function_exists('db_has_column') && db_has_column(db(), 'companies', 'sms_expired_for')) {
+        $remindClear .= ', sms_expired_for=NULL, sms_expired_sent_at=NULL, sms_expired_tried_at=NULL';
+    }
+    if (function_exists('db_has_column') && db_has_column(db(), 'companies', 'renewal_invoice_for')) {
+        $remindClear .= ', renewal_invoice_for=NULL, renewal_invoice_sent_at=NULL';
+    }
     db_exec(
         'UPDATE companies SET expires_at=?, renewal_notice_sent_at=NULL' . $remindClear . ' WHERE id=?',
         'si',
@@ -6649,6 +6655,13 @@ function apply_company_renewal_payment(array $order): array
         : '';
     if (function_exists('db_has_column') && db_has_column(db(), 'companies', 'sms_remind_sent')) {
         $remindClear .= ', sms_remind_sent=NULL';
+    }
+    // Re-arm account-expired SMS / renewal invoice for the next term.
+    if (function_exists('db_has_column') && db_has_column(db(), 'companies', 'sms_expired_for')) {
+        $remindClear .= ', sms_expired_for=NULL, sms_expired_sent_at=NULL, sms_expired_tried_at=NULL';
+    }
+    if (function_exists('db_has_column') && db_has_column(db(), 'companies', 'renewal_invoice_for')) {
+        $remindClear .= ', renewal_invoice_for=NULL, renewal_invoice_sent_at=NULL';
     }
     $testingClear = '';
     if (function_exists('company_is_testing') && company_is_testing($co)) {
@@ -7074,7 +7087,7 @@ function handle_expired_account_actions(): void
         return;
     }
     $action = post('action');
-    if (!in_array($action, ['request_expiry_grace', 'start_renewal_pay'], true)) {
+    if (!in_array($action, ['request_expiry_grace', 'start_renewal_pay', 'recheck_renewal_pay', 'resume_renewal_invoice'], true)) {
         return;
     }
     if (!csrf_valid()) {
@@ -7099,24 +7112,43 @@ function handle_expired_account_actions(): void
         redirect('dashboard.php');
     }
 
+    if ($action === 'recheck_renewal_pay' && function_exists('company_renewal_recheck_pending')) {
+        $re = company_renewal_recheck_pending($cid);
+        if ($re['paid'] > 0) {
+            flash('Payment confirmed. Your desk access has been extended.', 'ok');
+        } elseif ($re['checked'] > 0) {
+            flash('No new Pesapal confirmation yet. If you paid, wait a minute and check again.', 'ok');
+        } else {
+            flash('No pending renewal payment to check.', 'ok');
+        }
+        redirect('dashboard.php');
+    }
+
+    if ($action === 'resume_renewal_invoice' && function_exists('company_renewal_open_invoice')) {
+        $inv = company_renewal_open_invoice($cid);
+        if (!$inv) {
+            flash('No open renewal invoice. Choose days and pay below.', 'err');
+            redirect('dashboard.php');
+        }
+        $pay = company_resume_renewal_payment($inv);
+        if (!empty($pay['ok']) && trim((string) ($pay['redirect'] ?? '')) !== '') {
+            redirect((string) $pay['redirect']);
+        }
+        flash((string) ($pay['error'] ?? 'Pesapal did not open. Try again.'), 'err');
+        redirect('dashboard.php');
+    }
+
     $company = db_one('SELECT * FROM companies WHERE id = ?', 'i', [$cid]);
     if (!$company || !company_access_expired($company)) {
-        flash('This desk is already active.', 'ok');
+        flash('This desk is already active. Use Settings → Finances → Add time to extend early.', 'ok');
         redirect('dashboard.php');
     }
     $days = (int) post('renew_days');
-    $created = create_company_renewal_order($company, $user, $days);
-    if (empty($created['ok']) || empty($created['order'])) {
-        flash((string) ($created['error'] ?? 'Could not start payment.'), 'err');
-        redirect('dashboard.php');
-    }
-    $order = $created['order'];
-    $order['plan_name'] = 'renewal ' . $days . ' days';
-    if (!function_exists('start_pesapal_payment')) {
+    if (!function_exists('company_start_renewal_checkout')) {
         flash('Payment is unavailable right now. Call ' . company_subscribe_admin_phone() . '.', 'err');
         redirect('dashboard.php');
     }
-    $pay = start_pesapal_payment($order);
+    $pay = company_start_renewal_checkout($company, $user, $days);
     if (empty($pay['ok']) || trim((string) ($pay['redirect'] ?? '')) === '') {
         flash((string) ($pay['error'] ?? 'Pesapal did not open. Call ' . company_subscribe_admin_phone() . '.'), 'err');
         redirect('dashboard.php');
@@ -7159,6 +7191,12 @@ function render_expired_account_pop(array $user): void
         }
     }
     $defaultDays = isset($quotes[30]) ? 30 : (int) (array_key_first($quotes) ?: 30);
+    $openInvoice = function_exists('company_renewal_open_invoice')
+        ? company_renewal_open_invoice((int) ($company['id'] ?? 0))
+        : null;
+    $pendingRenewals = function_exists('company_renewal_pending_orders')
+        ? company_renewal_pending_orders((int) ($company['id'] ?? 0), 5)
+        : [];
     ?>
   <div class="expired-gate" role="dialog" aria-modal="true" aria-labelledby="expired-account-title">
     <div class="expired-gate-card">
@@ -7170,6 +7208,30 @@ function render_expired_account_pop(array $user): void
         <p>Your account has expired.</p>
         <p><strong>Reason:</strong> <?= h($reason) ?></p>
         <p>Subscribe to continue using your desk. You can pay in installments - choose fewer days now and renew again later.</p>
+
+        <?php if ($openInvoice): ?>
+          <p class="expired-gate-merchant">
+            A renewal invoice for <strong><?= (int) ($openInvoice['renew_days'] ?? 0) ?> days</strong>
+            (<?= h(money((float) ($openInvoice['amount'] ?? 0), (string) ($openInvoice['currency'] ?? 'UGX'))) ?>)
+            was emailed to your desk admin.
+            <?php if (function_exists('company_renewal_pay_url')): ?>
+              <a href="<?= h(company_renewal_pay_url($openInvoice)) ?>">Open invoice</a>
+            <?php endif; ?>
+          </p>
+          <form method="post" class="expired-gate-inline" style="margin-bottom:12px">
+            <?= csrf_field() ?>
+            <input type="hidden" name="action" value="resume_renewal_invoice">
+            <button class="btn" type="submit"><?= icon('wallet', 16) ?>Pay invoice with Pesapal</button>
+          </form>
+        <?php endif; ?>
+
+        <?php if ($pendingRenewals): ?>
+          <form method="post" style="margin-bottom:12px">
+            <?= csrf_field() ?>
+            <input type="hidden" name="action" value="recheck_renewal_pay">
+            <button class="btn ghost" type="submit"><?= icon('clock', 16) ?>Check payment status</button>
+          </form>
+        <?php endif; ?>
 
         <div class="expired-gate-options">
           <section class="expired-gate-option">
@@ -7186,7 +7248,7 @@ function render_expired_account_pop(array $user): void
             <p>Pay online and the system renews this desk automatically for the days you select.</p>
             <p class="expired-gate-merchant">Payment is received by <strong><?= h($merchant) ?></strong> (Pesapal merchant for Vellisys).</p>
             <?php if ($quotes): ?>
-            <form method="post" class="expired-gate-pay">
+            <form method="post" class="expired-gate-pay" data-renew-pay="1">
               <?= csrf_field() ?>
               <input type="hidden" name="action" value="start_renewal_pay">
               <label for="renew_days">Subscribe for</label>

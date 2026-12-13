@@ -346,6 +346,19 @@ function order_by_tracking(string $tracking): ?array
     return db_one('SELECT * FROM website_orders WHERE pesapal_tracking = ?', 's', [$tracking]) ?: null;
 }
 
+function order_by_public(string $publicId): ?array
+{
+    $publicId = trim($publicId);
+    if ($publicId === '' || strlen($publicId) < 8) {
+        return null;
+    }
+    try {
+        return db_one('SELECT * FROM website_orders WHERE public_id = ?', 's', [$publicId]) ?: null;
+    } catch (Throwable $e) {
+        return null;
+    }
+}
+
 function apply_order_payment_status(array $order, string $status, string $error = ''): array
 {
     if (($order['status'] ?? '') === 'paid') {

@@ -31,20 +31,29 @@ function provision_paid_order(array $order): array
         if (!empty($renewApplied[$id])) {
             return $fresh;
         }
-        // Mark once per request so IPN + callback do not double-extend.
+        // INSERT claim (not REPLACE) so IPN + callback cannot double-extend days.
         $flag = 'renew_applied:' . $id;
-        $done = db_one("SELECT v FROM schema_meta WHERE k = ?", 's', [$flag]);
-        if ($done) {
+        try {
+            $done = db_one('SELECT v FROM schema_meta WHERE k = ?', 's', [$flag]);
+            if ($done) {
+                $renewApplied[$id] = true;
+                return $fresh;
+            }
+            db_exec("INSERT INTO schema_meta (k, v) VALUES (?, '1')", 's', [$flag]);
+        } catch (Throwable $e) {
             $renewApplied[$id] = true;
-            return $fresh;
+            return db_one('SELECT * FROM website_orders WHERE id = ?', 'i', [$id]) ?: $fresh;
         }
         if (function_exists('apply_company_renewal_payment')) {
-            apply_company_renewal_payment($fresh);
-        }
-        try {
-            db_exec("REPLACE INTO schema_meta (k, v) VALUES (?, '1')", 's', [$flag]);
-        } catch (Throwable $e) {
-            // ignore
+            $applied = apply_company_renewal_payment($fresh);
+            if (empty($applied['ok'])) {
+                try {
+                    db_exec('DELETE FROM schema_meta WHERE k = ?', 's', [$flag]);
+                } catch (Throwable $e2) {
+                }
+                error_log('renewal apply failed #' . $id . ': ' . (string) ($applied['error'] ?? ''));
+                return $fresh;
+            }
         }
         $renewApplied[$id] = true;
         return db_one('SELECT * FROM website_orders WHERE id = ?', 'i', [$id]) ?: $fresh;

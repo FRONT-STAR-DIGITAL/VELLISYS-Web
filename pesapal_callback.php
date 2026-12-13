@@ -104,7 +104,7 @@ if ($isRenewal) {
     if (in_array($status, ['cancelled', 'failed'], true)) {
         flash(
             $status === 'cancelled'
-                ? 'Payment was cancelled. You can try again from the subscribe window.'
+                ? 'Payment was cancelled. You can try again from Settings → Finances → Add time, or the subscribe window.'
                 : 'Payment did not go through. Try again or call ' . (function_exists('company_subscribe_admin_phone') ? company_subscribe_admin_phone() : '+256779971024') . '.',
             'err'
         );
@@ -113,6 +113,12 @@ if ($isRenewal) {
         }
         redirect('login.php');
     }
+    // Still pending: return-page already refreshed; desk can recheck from gate / Settings.
+    flash('Renewal payment is still processing. Open your desk and tap Check payment if access is not extended yet.', 'ok');
+    if (current_user()) {
+        redirect('dashboard.php');
+    }
+    redirect('login.php?next=dashboard.php');
 }
 
 $pkg = $order ? pricing_package((string) $order['plan']) : null;

@@ -56,7 +56,7 @@ function db_has_column(mysqli $db, string $table, string $column, bool $refresh 
 /** Bump when folio_ensure_* / migrate paths change so one request re-runs schema ensures after deploy. */
 function folio_schema_stamp(): string
 {
-    return '92';
+    return '93';
 }
 
 /** Wholesale price list: stock.wholesale_price + parties.price_list (module-gated). */
@@ -93,6 +93,26 @@ function folio_ensure_sms_expired_notice(mysqli $db): void
         'sms_expired_for' => 'VARCHAR(40) NULL',
         'sms_expired_sent_at' => 'DATETIME NULL',
         'sms_expired_tried_at' => 'DATETIME NULL',
+    ];
+    foreach ($cols as $col => $def) {
+        if (!db_has_column($db, 'companies', $col)) {
+            @$db->query('ALTER TABLE companies ADD COLUMN ' . $col . ' ' . $def);
+            db_has_column($db, 'companies', $col, true);
+        }
+    }
+}
+
+/** Once-per-expiry renewal invoice email (Pay with Pesapal link). */
+function folio_ensure_renewal_invoice(mysqli $db): void
+{
+    static $ready = false;
+    if ($ready) {
+        return;
+    }
+    $ready = true;
+    $cols = [
+        'renewal_invoice_for' => 'VARCHAR(40) NULL',
+        'renewal_invoice_sent_at' => 'DATETIME NULL',
     ];
     foreach ($cols as $col => $def) {
         if (!db_has_column($db, 'companies', $col)) {
@@ -2052,6 +2072,7 @@ function folio_migrate(mysqli $db): void
     // company_sms_orders lives inside folio_ensure_company_sms_credits (stamp 90).
     folio_ensure_company_efris($db);
     folio_ensure_sms_expired_notice($db);
+    folio_ensure_renewal_invoice($db);
     folio_ensure_wholesale_prices($db);
 
     $tables = $db->query("SHOW TABLES LIKE 'users'");

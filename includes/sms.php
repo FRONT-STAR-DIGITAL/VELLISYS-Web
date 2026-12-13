@@ -629,12 +629,24 @@ function sms_expired_claim(int $companyId, string $key): bool
 function sms_notify_company_expired(array $company): array
 {
     $cid = (int) ($company['id'] ?? 0);
+    $invoiceOrder = null;
     try {
         if ($cid < 1 || sms_company_excluded($company)) {
             return ['ok' => false, 'skipped' => true, 'error' => 'Excluded'];
         }
         if (!function_exists('company_access_expired') || !company_access_expired($company)) {
             return ['ok' => false, 'skipped' => true, 'error' => 'Not expired'];
+        }
+        // Renewal invoice email (once per expiry) — independent of SMS / phone.
+        if (function_exists('company_renewal_invoice_send') && !sms_expired_too_old($company, time())) {
+            try {
+                $inv = company_renewal_invoice_send($company);
+                if (!empty($inv['order'])) {
+                    $invoiceOrder = $inv['order'];
+                }
+            } catch (Throwable $eInv) {
+                error_log('renewal invoice alongside SMS #' . $cid . ': ' . $eInv->getMessage());
+            }
         }
         if (!sms_egosms_ready() || !sms_expired_columns_ready()) {
             return ['ok' => false, 'skipped' => true, 'error' => 'SMS off'];
@@ -660,6 +672,15 @@ function sms_notify_company_expired(array $company): array
         }
         $kind = sms_expired_kind($company);
         $msg = sms_expired_message($kind, (string) ($company['name'] ?? ''), sms_vellisys_contact_phone());
+        // Optionally append a short pay link when the renewal invoice order exists and it fits.
+        if ($invoiceOrder && function_exists('company_renewal_pay_url')) {
+            $payUrl = company_renewal_pay_url($invoiceOrder);
+            $withLink = rtrim($msg) . ' Pay: ' . $payUrl;
+            $len = function_exists('mb_strlen') ? mb_strlen($withLink) : strlen($withLink);
+            if ($len <= 160) {
+                $msg = $withLink;
+            }
+        }
         $sent = sms_egosms_send($phone, $msg);
         $ok = !empty($sent['ok']);
         sms_log($cid, $kind, $phone, $msg, $ok, (string) ($sent['error'] ?? ''));
