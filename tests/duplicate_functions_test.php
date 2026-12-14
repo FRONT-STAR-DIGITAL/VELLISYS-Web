@@ -55,7 +55,7 @@ foreach ($files as $path) {
                 continue;
             }
             $u = $tokens[$j];
-            // function (&$x) or function () — anonymous
+            // function (&$x) or function () - anonymous
             if (!is_array($u) || $u[0] !== T_STRING) {
                 continue;
             }

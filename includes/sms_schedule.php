@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 /**
  * Minimal auto SMS reminders for open debtors (from Send SMS form).
- * Quiet hours: 08:00–20:00 desk timezone. Cron + throttled lazy runner.
+ * Quiet hours: 08:00-20:00 desk timezone. Cron + throttled lazy runner.
  */
 
 const COMPANY_SMS_SCHEDULE_QUIET_START = 8;
@@ -36,7 +36,8 @@ function company_sms_schedule_tz_abbr(?array $company = null): string
     try {
         $now = company_sms_schedule_desk_now($company);
         $abbr = trim($now->format('T'));
-        if ($abbr !== '' && !preg_match('/^[+\-]/d/', $abbr)) {
+        // Letter abbreviations (EAT) vs numeric offsets (+03). Use # delimiters so '/' is safe.
+        if ($abbr !== '' && !preg_match('#^[+\\-]?\\d#', $abbr)) {
             return $abbr;
         }
     } catch (Throwable $e) {
@@ -58,7 +59,7 @@ function company_sms_schedule_default_send_at(?array $company = null): DateTimeI
 
 /**
  * Explicit Send later times skip quiet hours on the first fire.
- * Recurring slots land on 08:00:00 and still respect 8am–8pm.
+ * Recurring slots land on 08:00:00 and still respect 8am-8pm.
  */
 function company_sms_schedule_is_exact_first(array $schedule): bool
 {
@@ -669,7 +670,7 @@ function company_sms_schedule_paused_notice(int $companyId): string
             [$companyId]
         );
         if ($n && (int) ($n['c'] ?? 0) > 0) {
-            return 'Auto reminders paused — load SMS credits to resume.';
+            return 'Auto reminders paused - load SMS credits to resume.';
         }
     } catch (Throwable $e) {
     }

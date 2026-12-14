@@ -88,7 +88,7 @@ FOLIO_OTP_SMTP_FROM=noreply@yourdomain.com
 FOLIO_OTP_SMTP_FROM_NAME=Vellisys
 ```
 
-Optional EgoSMS (Pahappa) for expiry / payment texts — Super admin → **SMS** can also store these; env wins when set. Never commit the API password.
+Optional EgoSMS (Pahappa) for expiry / payment texts - Super admin → **SMS** can also store these; env wins when set. Never commit the API password.
 
 ```env
 EGOSMS_USERNAME=your_pahappa_api_username

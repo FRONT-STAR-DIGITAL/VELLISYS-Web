@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 /**
- * Pahappa EgoSMS (Comms API) — platform SMS for expiry + payment notices.
+ * Pahappa EgoSMS (Comms API) - platform SMS for expiry + payment notices.
  * Docs: https://developers.pahappa.com/
  * Live endpoint: POST https://comms.egosms.co/api/v1/json/
  */
@@ -305,7 +305,7 @@ function sms_egosms_api(array $payload, bool $requireEnabled = true): array
     if (!is_array($data)) {
         return ['ok' => false, 'error' => 'Bad EgoSMS response.'];
     }
-    // API returns HTTP 200 even on failure — check Status.
+    // API returns HTTP 200 even on failure - check Status.
     $status = strtoupper(trim((string) ($data['Status'] ?? '')));
     if ($status === 'OK') {
         return ['ok' => true, 'data' => $data];
@@ -328,7 +328,7 @@ function sms_egosms_balance(): array
     if ($cfg['username'] === '' || $cfg['password'] === '') {
         return ['ok' => false, 'error' => 'Add EgoSMS credentials to see balance.'];
     }
-    // Omit walletType for Local default — API rejects null.
+    // Omit walletType for Local default - API rejects null.
     $res = sms_egosms_api(['method' => 'Balance'], false);
     if (empty($res['ok'])) {
         return ['ok' => false, 'error' => (string) ($res['error'] ?? 'Balance check failed')];
@@ -383,7 +383,7 @@ function sms_egosms_send(string $number, string $message): array
         'message' => $message,
         'priority' => 1,
     ];
-    // Only send senderid when Mark pasted an approved Pahappa ID — never invent one.
+    // Only send senderid when Mark pasted an approved Pahappa ID - never invent one.
     if ($cfg['sender_id'] !== '') {
         $row['senderid'] = $cfg['sender_id'];
     }
@@ -637,7 +637,7 @@ function sms_notify_company_expired(array $company): array
         if (!function_exists('company_access_expired') || !company_access_expired($company)) {
             return ['ok' => false, 'skipped' => true, 'error' => 'Not expired'];
         }
-        // Renewal invoice email (once per expiry) — independent of SMS / phone.
+        // Renewal invoice email (once per expiry) - independent of SMS / phone.
         if (function_exists('company_renewal_invoice_send') && !sms_expired_too_old($company, time())) {
             try {
                 $inv = company_renewal_invoice_send($company);
@@ -853,7 +853,7 @@ function sms_run_expiry_cron(): array
             'date' => $date,
             'amount' => '',
         ];
-        // Soon: once when 0–2 days remain (covers daily cron jitter around “2 days before”).
+        // Soon: once when 0-2 days remain (covers daily cron jitter around “2 days before”).
         if ($days >= 0 && $days <= 2 && !in_array('soon', $sent, true)) {
             $phone = sms_company_phone($co);
             if ($phone === '') {
@@ -2028,7 +2028,7 @@ function company_sms_start_pesapal(array $order, array $company, array $user): a
 
 /**
  * Notify Super Admin (in-app + SMS) about a pending mobile-money SMS top-up.
- * Does not invent deposit detection — admin confirms manually.
+ * Does not invent deposit detection - admin confirms manually.
  */
 function company_sms_notify_phone_pending(array $order, array $company): void
 {
@@ -2104,7 +2104,7 @@ function company_sms_apply_paid_order(array $order, int $confirmedBy = 0, string
             }
             return ['ok' => true, 'order' => $fresh];
         }
-        // INSERT (not REPLACE) — duplicate key means another request already claimed credit.
+        // INSERT (not REPLACE) - duplicate key means another request already claimed credit.
         db_exec("INSERT INTO schema_meta (k, v) VALUES (?, '1')", 's', [$flag]);
         $claimed = true;
     } catch (Throwable $e) {

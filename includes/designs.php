@@ -942,7 +942,7 @@ function render_print_document_page(array $doc, bool $pdf = false): void
   <div class="print-bar" data-print-bar>
     <?php if ($thermal): ?>
       <p class="print-bar-tip" data-print-tip>
-        Tap Print — on Chrome (Android or desktop) we send straight to your Bluetooth pocket printer.
+        Tap Print - on Chrome (Android or desktop) we send straight to your Bluetooth pocket printer.
         We remember the last printer. System print and Save PDF work on every device.
       </p>
     <?php else: ?>

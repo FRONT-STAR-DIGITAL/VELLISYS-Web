@@ -676,7 +676,7 @@ window.addEventListener('scroll', function () {
 
 document.addEventListener('click', function (e) {
   if (closestEl(e, '[data-print-pdf]')) {
-    // Dedicated print page (print-sheet.js) owns this button — do not steal the gesture.
+    // Dedicated print page (print-sheet.js) owns this button - do not steal the gesture.
     if (document.querySelector('[data-print-bar]') || window.VellisysPrint) {
       return;
     }
@@ -3456,7 +3456,7 @@ document.addEventListener('click', function (e) {
     var href = a.getAttribute('href') || '';
     if (!href || href.charAt(0) === '#' || href.indexOf('javascript:') === 0) return;
     var row = rowIdFromEl(a) || rowIdFromHref(href);
-    // Do not snapshot list scroll when leaving a Settings section via Back —
+    // Do not snapshot list scroll when leaving a Settings section via Back -
     // restore must not fight the return to the landing list.
     if (!(a.classList.contains('settings-back') || a.getAttribute('data-settings-home'))) {
       saveState({ row: row, href: href });

@@ -49,7 +49,7 @@
     var chromium = isChromium(env);
     var bt = !!(env.bluetoothRequestDevice);
     // Safari iOS / Firefox often ignore or silently no-op window.print() fired without a tap.
-    // 58mm PDF auto-print is always async (html2pdf), so it is never a user gesture — skip auto.
+    // 58mm PDF auto-print is always async (html2pdf), so it is never a user gesture - skip auto.
     var autoPrint = !ios && !firefox && env.thermalPdf !== true;
     // iOS Safari cannot reliably print blob: PDFs from a hidden iframe.
     var blobIframePrint = !ios;
@@ -79,7 +79,7 @@
     if (opts.thermal && caps.bluetooth) return 'bluetooth';
     // Chromium: 58mm PDF in a hidden iframe fills the pocket roll correctly.
     if (opts.thermal58 && caps.blobIframePrint) return 'thermal-pdf';
-    // iOS: blob iframe print is unreliable — prefer HTML → AirPrint; Save PDF is secondary.
+    // iOS: blob iframe print is unreliable - prefer HTML → AirPrint; Save PDF is secondary.
     if (opts.thermal58 && caps.ios && caps.htmlPrint) return 'html-print';
     if (opts.thermal58 && caps.pdfDownload) return 'pdf-download';
     if (caps.htmlPrint) return 'html-print';

@@ -5,9 +5,9 @@ declare(strict_types=1);
  * Daily EgoSMS expiry reminders + debtor auto SMS schedules.
  *
  * Auth: ?key=… matching FOLIO_CRON_SMS_SECRET (or egosms_cron_secret in platform settings).
- * Host cron (hourly recommended for auto reminders; quiet hours 08:00–20:00 desk TZ):
+ * Host cron (hourly recommended for auto reminders; quiet hours 08:00-20:00 desk TZ):
  *   curl -fsS "https://YOUR_HOST/cron_sms.php?key=$FOLIO_CRON_SMS_SECRET"
- * Secret stays in the host env / Dokploy — do not paste it into chat.
+ * Secret stays in the host env / Dokploy - do not paste it into chat.
  */
 require __DIR__ . '/includes/bootstrap.php';
 

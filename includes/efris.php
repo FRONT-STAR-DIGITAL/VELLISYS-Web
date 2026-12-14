@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 /**
- * Company EFRIS (URA fiscalisation) — super-admin opt-in only.
+ * Company EFRIS (URA fiscalisation) - super-admin opt-in only.
  *
  * Desks never self-enable. Default is off for every company until a platform
  * admin ticks Enable EFRIS on admin_company.php. Live URA submit comes later;
@@ -50,7 +50,7 @@ function company_efris_admin_save(int $companyId, bool $enabled): array
     }
 }
 
-/** Invoice or standalone sale receipt — not payment allocations. */
+/** Invoice or standalone sale receipt - not payment allocations. */
 function document_efris_eligible(?array $doc): bool
 {
     if (!$doc || ($doc['status'] ?? '') === 'void') {
@@ -132,7 +132,7 @@ function document_efris_store_marks(int $documentId, string $fdn, string $verifi
     }
 }
 
-/** Desk panel on document view — only when super admin enabled EFRIS. */
+/** Desk panel on document view - only when super admin enabled EFRIS. */
 function render_document_efris_panel(?array $doc): void
 {
     if (!$doc || !company_efris_enabled() || !document_efris_eligible($doc)) {
@@ -162,7 +162,7 @@ function render_document_efris_panel(?array $doc): void
       <?php else: ?>
         <p style="margin:0 0 8px"><span class="pill">Not fiscalised</span></p>
         <p class="hint" style="margin:0">
-          EFRIS is enabled for this desk by Vellisys. Fiscalise to URA is not connected yet — this <?= h(strtolower($kindLabel)) ?> is ready for when the link is switched on.
+          EFRIS is enabled for this desk by Vellisys. Fiscalise to URA is not connected yet - this <?= h(strtolower($kindLabel)) ?> is ready for when the link is switched on.
         </p>
       <?php endif; ?>
     </div>

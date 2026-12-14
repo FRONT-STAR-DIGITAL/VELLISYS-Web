@@ -47,7 +47,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($amount > $maxAmount) {
         $amount = $maxAmount;
     }
-    // Server recomputes credits — never trust a client qty field.
+    // Server recomputes credits - never trust a client qty field.
     $qty = company_sms_credits_for_amount($amount);
 
     if ($amount < $minAmount) {

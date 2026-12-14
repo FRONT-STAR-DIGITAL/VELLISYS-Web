@@ -99,7 +99,7 @@ check(
   /\.settings-card \.form-grid\s*\{[\s\S]*?grid-template-columns:\s*minmax\(0,\s*1fr\)\s+minmax\(0,\s*1fr\)/.test(css),
   'settings form fields use 2-column grid on desktop'
 );
-// ?section= is a Settings screen id — must NOT be a list-nav key (that broke Back).
+// ?section= is a Settings screen id - must NOT be a list-nav key (that broke Back).
 check(!/category:\s*1,\s*section:\s*1/.test(app), 'app.js does not list-nav-copy section');
 check(/settingsBackNav/.test(app) || /data-settings-home/.test(app), 'Settings Back nav helper present');
 

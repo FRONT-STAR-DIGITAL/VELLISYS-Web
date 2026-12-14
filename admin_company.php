@@ -1090,7 +1090,7 @@ $locUgRegion = in_array($locRegion, uganda_regions(), true) ? $locRegion : '';
       <p class="hint">
         Super admin only. Off for every company until you tick this.
         When on, eligible invoices and sale receipts show an EFRIS panel (FDN / verification when present).
-        Live URA fiscalise is not connected yet — do not enable for production desks until that link is ready.
+        Live URA fiscalise is not connected yet - do not enable for production desks until that link is ready.
       </p>
     </div>
     <div>

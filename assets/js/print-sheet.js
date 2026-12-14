@@ -346,7 +346,7 @@
       var name = api.rememberedName();
       if (name) return name;
     }
-    // Id alone is enough — nameless MPT clones still reconnect by device id.
+    // Id alone is enough - nameless MPT clones still reconnect by device id.
     if (api.hasRememberedPrinter && api.hasRememberedPrinter()) return 'Bluetooth printer';
     if (api.rememberedId && api.rememberedId()) return 'Bluetooth printer';
     return '';
@@ -433,7 +433,7 @@
         tip.classList.remove('is-err');
         tip.hidden = false;
         tip.textContent = hasRemembered
-          ? ('Ready for ' + (remembered || 'your Bluetooth printer') + '. Tap Print — we send straight to the Bluetooth printer. Use System print or Save PDF if needed.')
+          ? ('Ready for ' + (remembered || 'your Bluetooth printer') + '. Tap Print - we send straight to the Bluetooth printer. Use System print or Save PDF if needed.')
           : 'Tap Print and pick your Bluetooth printer once. Next time we reconnect automatically. System print / Save PDF work on every device.';
       }
       return;
@@ -515,7 +515,7 @@
   }
 
   /**
-   * Android RawBT intent — only when ESC/POS payload fits a URL. Never blocks;
+   * Android RawBT intent - only when ESC/POS payload fits a URL. Never blocks;
    * returns false when unsupported so callers can keep falling back.
    */
   function tryRawBt(bytes) {
@@ -631,7 +631,7 @@
           try { win.addEventListener('afterprint', onAfter); } catch (e2) {}
           win.focus();
           win.print();
-          // Some engines fire print sync and never emit afterprint — treat as success.
+          // Some engines fire print sync and never emit afterprint - treat as success.
           window.setTimeout(function () {
             finish(true);
           }, printed ? 100 : 800);
@@ -648,7 +648,7 @@
   }
 
   /**
-   * Pocket Bluetooth printers (MPT II etc.) are not Android print services —
+   * Pocket Bluetooth printers (MPT II etc.) are not Android print services -
    * they never appear in the system dialog. Send ESC/POS over Web Bluetooth.
    */
   function printBluetooth(forceChooser) {
@@ -685,12 +685,12 @@
         setTip(msg, true);
         return;
       }
-      setTip(msg + ' — try System print or Save PDF.', true);
+      setTip(msg + ' - try System print or Save PDF.', true);
       // Android without a working GATT: offer RawBT when ESC/POS fits.
       if (currentCaps().rawBt && api.buildEscPosBytes) {
         api.buildEscPosBytes(sheet).then(function (built) {
           if (built && built.bytes && tryRawBt(built.bytes)) {
-            setTip(msg + ' Opened RawBT as a fallback — if nothing happens, install RawBT or use System print / Save PDF.', true);
+            setTip(msg + ' Opened RawBT as a fallback - if nothing happens, install RawBT or use System print / Save PDF.', true);
           }
         }).catch(function () { /* keep tip */ });
       }
@@ -748,7 +748,7 @@
           var ok = downloadPdfBlob(blob, lastPdfName);
           finishThermalBusy();
           if (ok) {
-            setTip('Could not open the print dialog here. PDF saved — open it to print, or tap System print.', true);
+            setTip('Could not open the print dialog here. PDF saved - open it to print, or tap System print.', true);
             if (caps.fileShare) {
               sharePdfBlob(blob, lastPdfName).catch(function () {});
             }
@@ -781,7 +781,7 @@
           : 'Could not prepare the PDF. Tap System print instead.',
         true
       );
-      // Last resort — may still work for 80mm-like HTML layouts.
+      // Last resort - may still work for 80mm-like HTML layouts.
       try {
         openHtmlPrint();
       } catch (e) {
@@ -823,7 +823,7 @@
 
   /**
    * System dialog / PDF path (Save as PDF, AirPrint, CUPS).
-   * Skips Bluetooth on purpose — used by the System print button.
+   * Skips Bluetooth on purpose - used by the System print button.
    */
   function openSystemPrint() {
     var caps = currentCaps();

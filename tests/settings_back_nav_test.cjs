@@ -2,7 +2,7 @@
 'use strict';
 
 /**
- * Settings Back must return to the landing list — never reattach ?section=.
+ * Settings Back must return to the landing list - never reattach ?section=.
  * Run: node tests/settings_back_nav_test.cjs
  */
 

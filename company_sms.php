@@ -320,7 +320,7 @@ table.grid.sms-log-table:not(.lines):not(.lines-preview-table) td.row-actions {
   justify-content: flex-end;
 }
 @media (max-width: 720px) {
-  /* Keep the SMS page inside the viewport — table pans inside its wrap only. */
+  /* Keep the SMS page inside the viewport - table pans inside its wrap only. */
   .page-head.sms-hub,
   .card.sms-hub {
     max-width: 100%;
@@ -387,7 +387,7 @@ table.grid.sms-log-table:not(.lines):not(.lines-preview-table) td.row-actions {
   #sent.card.sms-hub {
     overflow: visible;
   }
-  /* Period chips: 2-column wrap — no sideways scroll / fade. */
+  /* Period chips: 2-column wrap - no sideways scroll / fade. */
   .sms-log-filters-wrap {
     margin: 0;
     overflow: visible;
@@ -494,7 +494,7 @@ table.grid.sms-log-table:not(.lines):not(.lines-preview-table) td.row-actions {
     margin: 0 16px 18px;
     padding: 20px 16px;
   }
-  /* Table pans inside wrap only — never the page. */
+  /* Table pans inside wrap only - never the page. */
   .sms-log-table-wrap {
     overflow-x: auto;
     -webkit-overflow-scrolling: touch;
@@ -536,7 +536,7 @@ body.sms-log-modal-open { overflow: hidden; }
       <p class="flash" style="margin:0">
         <?= icon('clock', 16) ?>
         <?= count($pendingPesapal) ?> Pesapal SMS payment<?= count($pendingPesapal) === 1 ? '' : 's' ?> still pending.
-        If you already paid, tap Check payment — credits appear when Pesapal confirms (even if the notification was delayed).
+        If you already paid, tap Check payment - credits appear when Pesapal confirms (even if the notification was delayed).
       </p>
       <ul class="hint" style="margin:12px 0 0;padding-left:18px">
         <?php foreach ($pendingPesapal as $po): ?>
@@ -650,7 +650,7 @@ body.sms-log-modal-open { overflow: hidden; }
         <?php if (($logCounts['all'] ?? 0) < 1): ?>
           Remind from a client or open invoice, or compose a custom message above. Sent texts will show up here.
         <?php else: ?>
-          Try <strong>All</strong> or another week/month, or pick a From–To range and tap Apply dates.
+          Try <strong>All</strong> or another week/month, or pick a From-To range and tap Apply dates.
         <?php endif; ?>
       </p>
     </div>
@@ -886,9 +886,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (!empty($sched['ok'])) {
             $when = company_sms_schedule_format_when((string) ($sched['schedule']['next_run_at'] ?? ''));
             $msg = 'SMS scheduled' . ($when !== '' ? (' for ' . $when) : '') . '.';
-            $msg .= ' Sends on the hourly cron at or after that time (1 credit then).';
+            $msg .= ' It will go out around that time using 1 credit.';
             if ($wantRepeat) {
-                $msg .= ' Then repeats automatically.';
+                $msg .= ' Then we will keep reminding until it is paid or the max is reached.';
             }
             flash($msg);
             redirect('document_view.php?id=' . $docId);
@@ -1023,7 +1023,7 @@ layout_start('Send SMS', $user);
         <?php if ($schedActive): ?>
           <div class="sms-schedule-active">
             <span class="pill"><?= h(company_sms_schedule_label($existingSchedule)) ?></span>
-            <p class="hint">1 credit when it sends · repeats use quiet hours 8am–8pm · an exact Send later time is not blocked by quiet hours · hourly cron may send in the hour at or after the time</p>
+            <p class="hint">This reminder is set. Cancel anytime if you no longer need it.</p>
             <button class="btn ghost" type="submit" name="action" value="cancel_sms_schedule">Cancel schedule</button>
           </div>
         <?php endif; ?>
@@ -1042,7 +1042,7 @@ layout_start('Send SMS', $user);
               <input id="sms_later_time" name="sms_later_time" type="time" value="<?= h($defaultLater->format('H:i')) ?>">
             </div>
           </div>
-          <p class="hint">Desk time (<?= h($tzAbbr) ?>). Sends around <?= h($defaultLater->format('g:i A')) ?> <?= h($tzAbbr) ?> on the hourly cron at or after this time — quiet hours do not block this pick. 1 credit then.</p>
+          <p class="hint">To send later: choose the date and time (your desk time, <?= h($tzAbbr) ?>), then press <strong>Send later</strong>. Your SMS will go out around that time using 1 credit.</p>
         </div>
         <label class="sms-check" for="sms-repeat">
           <input type="checkbox" name="sms_repeat" value="1" id="sms-repeat" <?= $repeatChecked ? 'checked' : '' ?>>
@@ -1063,7 +1063,7 @@ layout_start('Send SMS', $user);
               <input id="sms_max" name="sms_max" type="number" min="1" max="12" value="<?= (int) $defaultMax ?>">
             </div>
           </div>
-          <p class="hint">Each auto send uses 1 SMS credit. Stops when paid or credits run out. Repeat sends use quiet hours 8am–8pm. With Send later, the first send is at your chosen time, then these repeats follow.</p>
+          <p class="hint">We will send up to this many reminders until it is paid. Use <strong>Send SMS</strong> to send now and start repeating, or tick Send later and press <strong>Send later</strong> to start at your chosen time.</p>
         </div>
       </div>
     <?php endif; ?>
@@ -1075,7 +1075,7 @@ layout_start('Send SMS', $user);
       </p>
     <?php endif; ?>
     <div class="sms-schedule-actions actions">
-      <button class="btn" type="submit" name="action" value="send_now" <?= $credits < 1 ? 'disabled' : '' ?>><?= icon('send') ?>Send SMS</button>
+      <button class="btn" type="submit" name="action" value="send_now" id="sms-send-now-btn" <?= $credits < 1 ? 'disabled' : '' ?>><?= icon('send') ?>Send SMS</button>
       <?php if ($canSchedule): ?>
         <button class="btn ghost" type="submit" name="action" value="schedule_later" id="sms-later-btn" <?= $credits < 1 ? 'disabled' : '' ?>>Send later</button>
       <?php endif; ?>
@@ -1092,9 +1092,18 @@ layout_start('Send SMS', $user);
   var laterOpts = document.getElementById('sms-later-opts');
   var repeat = document.getElementById('sms-repeat');
   var repeatOpts = document.getElementById('sms-repeat-opts');
+  var sendBtn = document.getElementById('sms-send-now-btn');
+  var laterBtn = document.getElementById('sms-later-btn');
+  function setPrimary(btn, on) {
+    if (!btn) return;
+    btn.classList.toggle('ghost', !on);
+  }
   function sync() {
-    if (laterOpts) laterOpts.hidden = !(later && later.checked);
+    var laterOn = !!(later && later.checked);
+    if (laterOpts) laterOpts.hidden = !laterOn;
     if (repeatOpts) repeatOpts.hidden = !(repeat && repeat.checked);
+    setPrimary(sendBtn, !laterOn);
+    setPrimary(laterBtn, laterOn);
   }
   if (later) later.addEventListener('change', sync);
   if (repeat) repeat.addEventListener('change', sync);

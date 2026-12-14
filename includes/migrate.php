@@ -123,7 +123,7 @@ function folio_ensure_renewal_invoice(mysqli $db): void
 }
 
 /**
- * EFRIS opt-in per desk. Default 0 — only super admin enables it.
+ * EFRIS opt-in per desk. Default 0 - only super admin enables it.
  * Document FDN / verification columns live on documents (schema + ensure below).
  */
 function folio_ensure_company_efris(mysqli $db): void

@@ -8567,7 +8567,7 @@ body.has-upload-progress .app-tabbar {
 
 /*
  * Settings desktop/tablet (≥768px) only.
- * Mobile (<768) stays on the base TikTok-style rules above — do not mirror these there.
+ * Mobile (<768) stays on the base TikTok-style rules above - do not mirror these there.
  */
 @media (min-width: 768px) {
   .desk-body.settings-page .settings-home-head,

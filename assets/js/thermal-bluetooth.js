@@ -53,7 +53,7 @@
     if (!device) return;
     try {
       if (device.id) localStorage.setItem(STORAGE_ID, device.id);
-      // MPT clones often advertise no name — still store a stable label so the
+      // MPT clones often advertise no name - still store a stable label so the
       // print bar can show Change printer / Print · … after reconnect by id.
       var label = (device.name && String(device.name).trim())
         || rememberedName()
@@ -146,7 +146,7 @@
     token.live = false;
     if (activeBind === token) activeBind = null;
     // Newer attempt still connecting, or already committed to session
-    // (activeBind cleared in finally after success) — leave the radio alone.
+    // (activeBind cleared in finally after success) - leave the radio alone.
     if (newerBindOwnsDevice(token)) return;
     if (session.device === token.device && session.characteristic) return;
     forceDisconnectDevice(token.device);
@@ -201,7 +201,7 @@
       return 'No printer chosen. Tap Print again and pick your Bluetooth printer.';
     }
     // SecurityError is also thrown when user-activation expired (chooser blocked),
-    // not only on insecure origins — do not always blame HTTPS.
+    // not only on insecure origins - do not always blame HTTPS.
     if (name === 'SecurityError' && /secure|https|insecure/i.test(msg)) {
       return 'Bluetooth print needs HTTPS (or localhost). Open the live desk site.';
     }
@@ -263,7 +263,7 @@
     if (!device || !device.gatt) {
       throw new Error('The selected device does not support Bluetooth printing.');
     }
-    // Cancelled during getDevices (or earlier) — never open GATT.
+    // Cancelled during getDevices (or earlier) - never open GATT.
     assertAttempt(att);
     var token = beginBind(device);
     try {
@@ -336,7 +336,7 @@
     for (i = 0; i < NAME_PREFIXES.length; i++) {
       filters.push({ namePrefix: NAME_PREFIXES[i] });
     }
-    // Many MPT clones advertise no useful name/service — acceptAll is the reliable phone path.
+    // Many MPT clones advertise no useful name/service - acceptAll is the reliable phone path.
     var device;
     try {
       device = await navigator.bluetooth.requestDevice({
@@ -386,7 +386,7 @@
 
   /**
    * Prefer a fast silent reconnect, but never let a dead/out-of-range GATT
-   * attempt burn the user-activation window — fall back to the chooser.
+   * attempt burn the user-activation window - fall back to the chooser.
    */
   async function ensureConnected(forceChooser) {
     if (!forceChooser && isConnected()) return session;
@@ -405,13 +405,13 @@
     } else if (forceChooser) {
       teardownBeforeChooser();
     }
-    // Fresh attempt for the chooser — late silent reconnect stays dead.
+    // Fresh attempt for the chooser - late silent reconnect stays dead.
     return requestAndConnect(beginAttempt());
   }
 
   /**
    * Rebind the already-chosen device (no chooser). Used after canvas capture.
-   * Always timed — a hung gatt.connect must not leave Print stuck on Printing….
+   * Always timed - a hung gatt.connect must not leave Print stuck on Printing….
    * Retries use a new attempt+bind token so a late stale bind cannot kill the fallback.
    */
   async function ensureGattReady() {
@@ -509,7 +509,7 @@
     var GS = 0x1d;
     // ESC @ init
     parts.push(new Uint8Array([ESC, 0x40]));
-    // ESC 7 heating — darker on PT-210 / MPT class
+    // ESC 7 heating - darker on PT-210 / MPT class
     parts.push(new Uint8Array([ESC, 0x37, 7, 80, 2]));
     var strip = 24;
     var top;

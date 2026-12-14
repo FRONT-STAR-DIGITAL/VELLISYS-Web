@@ -652,7 +652,7 @@ function list_nav_keys(): array
         'q', 'tab', 'bucket', 'view', 'kind', 'branch',
         'range', 'from', 'to', 'status', 'filter', 'sort',
         'company', 'category',
-        // Do not include Settings ?section= — it is a screen id, not a list filter.
+        // Do not include Settings ?section= - it is a screen id, not a list filter.
         // Merging it onto settings.php would trap "Back to landing" on the same section.
     ];
 }
@@ -7274,7 +7274,7 @@ function render_expired_account_pop(array $user): void
       <div class="expired-gate-body">
         <p>Your account has expired.</p>
         <p><strong>Reason:</strong> <?= h($reason) ?></p>
-        <p>Subscribe to continue using your desk. You can pay in installments — choose a shorter period now and renew again later.</p>
+        <p>Subscribe to continue using your desk. You can pay in installments - choose a shorter period now and renew again later.</p>
 
         <?php if ($openInvoice): ?>
           <p class="expired-gate-merchant">

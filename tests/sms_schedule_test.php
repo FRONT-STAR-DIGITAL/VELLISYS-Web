@@ -88,7 +88,7 @@ $check(str_contains(company_sms_schedule_label([
 $def = company_sms_schedule_default_send_at($companyStub);
 $check($def > company_sms_schedule_desk_now($companyStub), 'default send-later is in the future');
 
-// Once-only claim: unique meta key insert — second claim must fail.
+// Once-only claim: unique meta key insert - second claim must fail.
 $claims = [];
 $claimOnce = static function (int $scheduleId, string $key) use (&$claims): bool {
     $metaKey = 'sms_sched_' . $scheduleId . '_' . $key;
@@ -126,6 +126,10 @@ $check(!isset($opts['once']), 'once is not a repeat dropdown option');
 $check(str_contains($formSrc, 'schedule_later'), 'Send later POST action wired');
 $check(str_contains($formSrc, 'sms-schedule'), 'schedule section class present');
 $check(str_contains($formSrc, 'Send later'), 'Send later button present');
+$check(str_contains($formSrc, 'To send later:'), 'Send later copy is a short how-to');
+$check(str_contains($formSrc, 'We will send up to this many reminders until it is paid'), 'repeat copy is simple');
+$check(!preg_match('/cron|quiet hours|at or after/i', $formSrc), 'Send SMS page has no cron/quiet jargon');
+$check(str_contains($formSrc, 'sms-send-now-btn') && str_contains($formSrc, 'setPrimary'), 'buttons swap emphasis with Send later');
 $check(
     str_contains($cssSrc, '.sms-schedule input[type="checkbox"]')
     && str_contains($cssSrc, 'width: 1.125rem'),
@@ -133,6 +137,28 @@ $check(
 );
 $check(str_contains($cssSrc, '.sms-schedule-row'), 'CSS has side-by-side schedule row');
 $check(str_contains($cssSrc, 'min-height: 44px'), 'CSS uses 44px targets');
+
+// tz abbr regex must not use a broken /.../d delimiter.
+$check(
+    str_contains($scheduleSrc, "preg_match('#^[+\\\\-]?\\\\d#'")
+    || str_contains($scheduleSrc, "preg_match('#^[+\\-]?\\d#'"),
+    'tz abbr preg_match uses # delimiters'
+);
+$check(company_sms_schedule_tz_abbr(['timezone' => 'Africa/Kampala']) === 'EAT', 'Kampala tz abbr is EAT');
+$error = null;
+set_error_handler(static function ($no, $str) use (&$error) {
+    $error = $str;
+    return true;
+});
+company_sms_schedule_tz_abbr(['timezone' => 'Africa/Kampala']);
+restore_error_handler();
+$check($error === null, 'tz abbr does not emit preg_match warnings');
+
+$check(
+    !str_contains($formSrc, "\u{2014}") && !str_contains($formSrc, "\u{2013}")
+    && !str_contains($formSrc, '&mdash;') && !str_contains($formSrc, '&ndash;'),
+    'Send SMS page has no em/en dashes'
+);
 
 echo $fail === 0 ? "PASS\n" : "$fail FAILED\n";
 exit($fail === 0 ? 0 : 1);

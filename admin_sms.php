@@ -158,14 +158,14 @@ layout_admin_start('SMS', $user);
   <div class="card stat"><?= icon('check', 20) ?><span>Sending</span><strong><?= $cfg['enabled'] && sms_egosms_ready() ? 'On' : 'Off' ?></strong></div>
   <div class="card stat"><?= icon('bank', 20) ?><span>EgoSMS credit</span><strong><?php
     if (!$hasCreds) {
-        echo '—';
+        echo '-';
     } elseif ($balance !== null) {
         echo h(is_numeric($balance) ? rtrim(rtrim(number_format((float) $balance, 2, '.', ','), '0'), '.') : (string) $balance);
     } else {
-        echo '—';
+        echo '-';
     }
   ?></strong><?php if ($balanceErr !== ''): ?><span class="muted" style="display:block;font-size:12px;margin-top:4px"><?= h($balanceErr) ?></span><?php endif; ?></div>
-  <div class="card stat"><?= icon('user', 20) ?><span>API user</span><strong><?= h($cfg['username'] !== '' ? $cfg['username'] : '—') ?></strong></div>
+  <div class="card stat"><?= icon('user', 20) ?><span>API user</span><strong><?= h($cfg['username'] !== '' ? $cfg['username'] : '-') ?></strong></div>
   <div class="card stat"><?= icon('lock', 20) ?><span>Password</span><strong><?= $passSet ? ($envPass ? 'Env' : 'Saved') : 'Missing' ?></strong></div>
 </div>
 
@@ -215,15 +215,15 @@ layout_admin_start('SMS', $user);
         <input id="egosms_username" name="egosms_username" value="<?= h($cfg['username']) ?>" <?= $envUser ? 'readonly' : '' ?> placeholder="from Pahappa → Settings → API" autocomplete="off">
       </div>
       <div>
-        <label for="egosms_password">API password<?= $envPass ? ' (env set — leave blank)' : ($passSet ? ' (saved — leave blank to keep)' : '') ?></label>
+        <label for="egosms_password">API password<?= $envPass ? ' (env set - leave blank)' : ($passSet ? ' (saved - leave blank to keep)' : '') ?></label>
         <input id="egosms_password" type="password" name="egosms_password" value="" placeholder="<?= $passSet || $envPass ? '••••••••' : 'API password' ?>" autocomplete="new-password" <?= $envPass ? 'disabled' : '' ?>>
       </div>
       <div>
         <label for="egosms_sender_id">Sender ID (optional)</label>
-        <input id="egosms_sender_id" name="egosms_sender_id" value="<?= h($cfg['sender_id']) ?>" placeholder="Approved Pahappa ID only — leave blank if not required" maxlength="11" autocomplete="off">
+        <input id="egosms_sender_id" name="egosms_sender_id" value="<?= h($cfg['sender_id']) ?>" placeholder="Approved Pahappa ID only - leave blank if not required" maxlength="11" autocomplete="off">
       </div>
       <div>
-        <label for="egosms_cron_secret">Cron secret<?= $cronSecretSet ? ' (set — leave blank to keep)' : '' ?></label>
+        <label for="egosms_cron_secret">Cron secret<?= $cronSecretSet ? ' (set - leave blank to keep)' : '' ?></label>
         <input id="egosms_cron_secret" name="egosms_cron_secret" value="" placeholder="<?= $cronSecretSet ? '••••••••' : 'Random string for cron_sms.php?key=' ?>" autocomplete="off">
         <p class="hint">Or set <code>FOLIO_CRON_SMS_SECRET</code> in Dokploy. Hit <code>/cron_sms.php?key=…</code> once a day.</p>
       </div>
@@ -302,9 +302,9 @@ layout_admin_start('SMS', $user);
             <td><?= h($whenLabel) ?></td>
             <td><?= h(sms_kind_label($kind)) ?></td>
             <td><?= h((string) ($row['phone'] ?? '')) ?></td>
-            <td><?= $coName !== '' ? h($coName) : '—' ?></td>
+            <td><?= $coName !== '' ? h($coName) : '-' ?></td>
             <td>
-              <span class="pill<?= $status === 'failed' ? ' bad' : ($status === 'sent' ? '' : ' warn') ?>"><?= h($status !== '' ? $status : '—') ?></span>
+              <span class="pill<?= $status === 'failed' ? ' bad' : ($status === 'sent' ? '' : ' warn') ?>"><?= h($status !== '' ? $status : '-') ?></span>
               <?php if ($err !== ''): ?><div class="hint"><?= h($err) ?></div><?php endif; ?>
             </td>
             <td><?= h((string) ($row['body'] ?? '')) ?></td>
