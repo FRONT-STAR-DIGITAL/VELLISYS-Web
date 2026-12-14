@@ -8459,3 +8459,108 @@ body.has-upload-progress .app-tabbar {
 .finance-add-time-recheck {
   margin-top: 10px;
 }
+
+/* Debtors → Send SMS schedule (checkbox must not inherit width:100%) */
+.sms-schedule {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line, #e5e7eb);
+}
+.sms-schedule-title {
+  margin: 0 0 10px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--brand-ink, inherit);
+}
+.sms-schedule-active {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.sms-schedule .sms-check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 8px;
+  min-height: 44px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  width: auto;
+  max-width: 100%;
+}
+.sms-schedule .sms-check span {
+  line-height: 1.3;
+}
+.sms-schedule input[type="checkbox"] {
+  width: 1.125rem;
+  height: 1.125rem;
+  min-width: 1.125rem;
+  min-height: 1.125rem;
+  margin: 0;
+  padding: 0;
+  flex: 0 0 auto;
+  border-radius: 4px;
+  accent-color: var(--brand, #1e4eff);
+  box-shadow: none;
+}
+.sms-schedule-panel {
+  margin: 0 0 12px;
+  padding: 0 0 2px 1.85rem;
+}
+.sms-schedule-panel[hidden] {
+  display: none !important;
+}
+.sms-schedule-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+  align-items: end;
+}
+.sms-schedule-row > div {
+  min-width: 0;
+}
+.sms-schedule .sms-schedule-panel label {
+  margin: 0 0 6px;
+}
+.sms-schedule input[type="date"],
+.sms-schedule input[type="time"],
+.sms-schedule input[type="number"],
+.sms-schedule select {
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+  min-height: 44px;
+  font-size: 16px;
+}
+.sms-schedule .hint {
+  margin: 8px 0 0;
+}
+.sms-schedule-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 16px;
+  align-items: stretch;
+}
+.sms-schedule-actions .btn {
+  min-height: 44px;
+  box-sizing: border-box;
+}
+@media (max-width: 640px) {
+  .sms-schedule-row {
+    grid-template-columns: 1fr;
+  }
+  .sms-schedule-panel {
+    padding-left: 0;
+  }
+  .sms-schedule-actions {
+    flex-direction: column;
+  }
+  .sms-schedule-actions .btn {
+    width: 100%;
+    justify-content: center;
+  }
+}

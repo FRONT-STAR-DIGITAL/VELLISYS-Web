@@ -24,7 +24,97 @@ function company_sms_schedule_cadence_options(): array
 function company_sms_schedule_normalize_cadence(string $raw): string
 {
     $raw = strtolower(trim($raw));
+    if ($raw === 'once') {
+        return 'once';
+    }
     return array_key_exists($raw, company_sms_schedule_cadence_options()) ? $raw : 'every_7';
+}
+
+/** Short zone label for hints (e.g. EAT). */
+function company_sms_schedule_tz_abbr(?array $company = null): string
+{
+    try {
+        $now = company_sms_schedule_desk_now($company);
+        $abbr = trim($now->format('T'));
+        if ($abbr !== '' && !preg_match('/^[+\-]/d/', $abbr)) {
+            return $abbr;
+        }
+    } catch (Throwable $e) {
+    }
+    return 'EAT';
+}
+
+/** Default Send later: next whole hour at least ~1 hour ahead (desk TZ). */
+function company_sms_schedule_default_send_at(?array $company = null): DateTimeImmutable
+{
+    $now = company_sms_schedule_desk_now($company);
+    $plus = $now->modify('+1 hour');
+    $candidate = $plus->setTime((int) $plus->format('G'), 0, 0);
+    if ($candidate <= $now) {
+        $candidate = $candidate->modify('+1 hour');
+    }
+    return $candidate;
+}
+
+/**
+ * Explicit Send later times skip quiet hours on the first fire.
+ * Recurring slots land on 08:00:00 and still respect 8am–8pm.
+ */
+function company_sms_schedule_is_exact_first(array $schedule): bool
+{
+    if (company_sms_schedule_normalize_cadence((string) ($schedule['cadence'] ?? '')) === 'once') {
+        return true;
+    }
+    if (!empty($schedule['last_sent_at'])) {
+        return false;
+    }
+    $next = trim((string) ($schedule['next_run_at'] ?? ''));
+    return $next !== '' && !preg_match('/\s08:00:00$/', $next);
+}
+
+function company_sms_schedule_format_when(string $at): string
+{
+    $at = trim($at);
+    if ($at === '') {
+        return '';
+    }
+    try {
+        $dt = new DateTimeImmutable($at);
+        return $dt->format('j M Y, g:i A');
+    } catch (Throwable $e) {
+        return $at;
+    }
+}
+
+/**
+ * @return array{ok:bool,error?:string,at?:DateTimeImmutable}
+ */
+function company_sms_schedule_parse_send_at(string $date, string $time, ?array $company = null): array
+{
+    $date = trim($date);
+    $time = trim($time);
+    if ($date === '' || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) {
+        return ['ok' => false, 'error' => 'Pick a send date.'];
+    }
+    if ($time === '' || !preg_match('/^\d{1,2}:\d{2}/', $time)) {
+        return ['ok' => false, 'error' => 'Pick a send time.'];
+    }
+    if (!preg_match('/^\d{2}:\d{2}/', $time)) {
+        $parts = explode(':', $time);
+        $time = sprintf('%02d:%02d', (int) ($parts[0] ?? 0), (int) ($parts[1] ?? 0));
+    }
+    $time = substr($time, 0, 5) . ':00';
+    try {
+        $tz = company_sms_schedule_desk_now($company)->getTimezone();
+        $at = new DateTimeImmutable($date . ' ' . $time, $tz);
+    } catch (Throwable $e) {
+        return ['ok' => false, 'error' => 'That date and time is not valid.'];
+    }
+    $now = company_sms_schedule_desk_now($company);
+    if ($at <= $now) {
+        return ['ok' => false, 'error' => 'Send later must be in the future.'];
+    }
+    return ['ok' => true, 'at' => $at];
 }
 
 function company_sms_schedule_normalize_max(int $max): int
@@ -94,7 +184,8 @@ function company_sms_schedule_upsert(
     array $doc,
     string $cadence,
     int $maxSends,
-    int $userId = 0
+    int $userId = 0,
+    ?DateTimeImmutable $sendAt = null
 ): array {
     company_sms_schedule_ensure_table();
     $cid = (int) ($company['id'] ?? 0);
@@ -107,11 +198,23 @@ function company_sms_schedule_upsert(
         return ['ok' => false, 'error' => 'Only open balances can be scheduled.'];
     }
     $cadence = company_sms_schedule_normalize_cadence($cadence);
-    $maxSends = company_sms_schedule_normalize_max($maxSends);
+    $maxSends = $cadence === 'once' ? 1 : company_sms_schedule_normalize_max($maxSends);
     $now = company_sms_schedule_desk_now($company);
-    $next = company_sms_schedule_next_slot($now, $cadence, (string) ($doc['due_date'] ?? ''));
+    if ($sendAt !== null) {
+        if ($sendAt->getTimezone()->getName() !== $now->getTimezone()->getName()) {
+            $sendAt = $sendAt->setTimezone($now->getTimezone());
+        }
+        if ($sendAt <= $now) {
+            return ['ok' => false, 'error' => 'Send later must be in the future.'];
+        }
+        $next = $sendAt;
+    } elseif ($cadence === 'once') {
+        return ['ok' => false, 'error' => 'Pick a send date and time.'];
+    } else {
+        $next = company_sms_schedule_next_slot($now, $cadence, (string) ($doc['due_date'] ?? ''));
+    }
     // on_due with max>1 still only fires once on/after due (remaining = 1).
-    $remaining = $cadence === 'on_due' ? 1 : $maxSends;
+    $remaining = ($cadence === 'on_due' || $cadence === 'once') ? 1 : $maxSends;
     $stamp = $now->format('Y-m-d H:i:s');
     $nextStr = $next->format('Y-m-d H:i:s');
     try {
@@ -292,15 +395,27 @@ function company_sms_schedule_label(?array $schedule): string
         return '';
     }
     $opts = company_sms_schedule_cadence_options();
-    $cadence = (string) ($schedule['cadence'] ?? '');
-    $label = $opts[$cadence] ?? $cadence;
+    $cadence = company_sms_schedule_normalize_cadence((string) ($schedule['cadence'] ?? ''));
+    $when = company_sms_schedule_format_when((string) ($schedule['next_run_at'] ?? ''));
     $left = (int) ($schedule['remaining'] ?? 0);
     $status = (string) ($schedule['status'] ?? '');
+    if ($cadence === 'once') {
+        $label = $when !== '' ? $when : 'Once';
+    } else {
+        $label = $opts[$cadence] ?? $cadence;
+        if ($status === 'active' && $when !== '' && company_sms_schedule_is_exact_first($schedule)) {
+            $label .= ' · from ' . $when;
+        }
+    }
     if ($status === 'paused') {
         return 'Paused · ' . $label;
     }
     if ($status === 'active') {
-        return 'Scheduled · ' . $label . ($left > 0 ? (' · ' . $left . ' left') : '');
+        $out = 'Scheduled · ' . $label;
+        if ($cadence !== 'once' && $left > 0) {
+            $out .= ' · ' . $left . ' left';
+        }
+        return $out;
     }
     return $label;
 }
@@ -364,10 +479,13 @@ function company_sms_schedule_send_one(array $schedule): array
     }
 
     $now = company_sms_schedule_desk_now($company);
-    if (!company_sms_schedule_in_quiet_window($now)) {
+    $exactFirst = company_sms_schedule_is_exact_first($schedule);
+    if (!$exactFirst && !company_sms_schedule_in_quiet_window($now)) {
         return ['ok' => false, 'skipped' => true, 'error' => 'quiet_hours'];
     }
-    $claimKey = $now->format('Y-m-d');
+    $claimKey = $exactFirst
+        ? ('at_' . preg_replace('/\D+/', '', (string) ($schedule['next_run_at'] ?? $now->format('YmdHi'))))
+        : $now->format('Y-m-d');
     if (!company_sms_schedule_claim($id, $claimKey)) {
         return ['ok' => false, 'skipped' => true, 'error' => 'already_claimed'];
     }
@@ -409,7 +527,7 @@ function company_sms_schedule_send_one(array $schedule): array
     $cadence = company_sms_schedule_normalize_cadence((string) ($schedule['cadence'] ?? 'every_7'));
     $remaining = max(0, (int) ($schedule['remaining'] ?? 1) - 1);
     $stamp = $now->format('Y-m-d H:i:s');
-    if ($cadence === 'on_due' || $remaining < 1) {
+    if ($cadence === 'once' || $cadence === 'on_due' || $remaining < 1) {
         try {
             db_exec(
                 "UPDATE company_sms_schedules

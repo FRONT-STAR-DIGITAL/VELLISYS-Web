@@ -850,33 +850,72 @@ $cadenceOptions = function_exists('company_sms_schedule_cadence_options')
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     csrf_check();
-    if (post('action') === 'cancel_sms_schedule' && $docId > 0 && function_exists('company_sms_schedule_cancel')) {
+    $postAction = (string) post('action');
+    if ($postAction === 'cancel_sms_schedule' && $docId > 0 && function_exists('company_sms_schedule_cancel')) {
         company_sms_schedule_cancel($cid, $docId);
-        flash('Auto reminder cancelled.');
+        flash('Scheduled SMS cancelled.');
         redirect(company_sms_href($partyId, $docId, $kind));
     }
+
     $fresh = db_one('SELECT * FROM companies WHERE id = ?', 'i', [$cid]) ?: $company;
+    $uid = (int) ($user['id'] ?? 0);
+    $wantRepeat = !empty($_POST['sms_repeat']);
+    $repeatCadence = (string) ($_POST['sms_cadence'] ?? 'every_7');
+    $repeatMax = (int) ($_POST['sms_max'] ?? COMPANY_SMS_SCHEDULE_DEFAULT_MAX);
+
+    if ($postAction === 'schedule_later' && $canSchedule) {
+        $parsed = company_sms_schedule_parse_send_at(
+            (string) ($_POST['sms_later_date'] ?? ''),
+            (string) ($_POST['sms_later_time'] ?? ''),
+            $fresh
+        );
+        if (empty($parsed['ok'])) {
+            flash((string) ($parsed['error'] ?? 'Pick a future date and time.'), 'err');
+            redirect(company_sms_href($partyId, $docId, $kind));
+        }
+        $cadence = $wantRepeat ? $repeatCadence : 'once';
+        $maxSends = $wantRepeat ? $repeatMax : 1;
+        $sched = company_sms_schedule_upsert(
+            $fresh,
+            $doc,
+            $cadence,
+            $maxSends,
+            $uid,
+            $parsed['at']
+        );
+        if (!empty($sched['ok'])) {
+            $when = company_sms_schedule_format_when((string) ($sched['schedule']['next_run_at'] ?? ''));
+            $msg = 'SMS scheduled' . ($when !== '' ? (' for ' . $when) : '') . '.';
+            $msg .= ' Sends on the hourly cron at or after that time (1 credit then).';
+            if ($wantRepeat) {
+                $msg .= ' Then repeats automatically.';
+            }
+            flash($msg);
+            redirect('document_view.php?id=' . $docId);
+        }
+        flash((string) ($sched['error'] ?? 'Could not schedule SMS.'), 'err');
+        redirect(company_sms_href($partyId, $docId, $kind));
+    }
+
     $sent = company_sms_send_manual(
         $fresh,
         $party,
         $kind,
         $amountLabel,
         $docId,
-        (int) ($user['id'] ?? 0),
+        $uid,
         $amountRef
     );
     if (!empty($sent['ok'])) {
         $left = (int) ($sent['credits'] ?? 0);
         $msg = 'SMS sent to ' . ($phoneDisplay !== '' ? $phoneDisplay : 'the client') . '. ' . $left . ' credit' . ($left === 1 ? '' : 's') . ' left.';
-        if ($canSchedule && !empty($_POST['sms_repeat'])) {
-            $cadence = (string) ($_POST['sms_cadence'] ?? 'every_7');
-            $maxSends = (int) ($_POST['sms_max'] ?? COMPANY_SMS_SCHEDULE_DEFAULT_MAX);
+        if ($canSchedule && $wantRepeat) {
             $sched = company_sms_schedule_upsert(
                 $fresh,
                 $doc,
-                $cadence,
-                $maxSends,
-                (int) ($user['id'] ?? 0)
+                $repeatCadence,
+                $repeatMax,
+                $uid
             );
             if (!empty($sched['ok'])) {
                 $msg .= ' Auto reminder scheduled.';
@@ -956,37 +995,76 @@ layout_start('Send SMS', $user);
     <?php if ($canSchedule): ?>
       <?php
         $schedActive = $existingSchedule && in_array((string) ($existingSchedule['status'] ?? ''), ['active', 'paused'], true);
-        $defaultCadence = $schedActive
-            ? (string) ($existingSchedule['cadence'] ?? 'every_7')
-            : 'every_7';
+        $existingCadence = $schedActive ? (string) ($existingSchedule['cadence'] ?? 'every_7') : 'every_7';
+        $defaultCadence = $existingCadence === 'once' ? 'every_7' : $existingCadence;
         $defaultMax = $schedActive
             ? (int) ($existingSchedule['max_sends'] ?? COMPANY_SMS_SCHEDULE_DEFAULT_MAX)
             : COMPANY_SMS_SCHEDULE_DEFAULT_MAX;
+        $defaultLater = function_exists('company_sms_schedule_default_send_at')
+            ? company_sms_schedule_default_send_at($company)
+            : new DateTimeImmutable('+1 hour');
+        if ($schedActive && !empty($existingSchedule['next_run_at'])) {
+            try {
+                $defaultLater = new DateTimeImmutable((string) $existingSchedule['next_run_at']);
+            } catch (Throwable $e) {
+            }
+        }
+        $tzAbbr = function_exists('company_sms_schedule_tz_abbr')
+            ? company_sms_schedule_tz_abbr($company)
+            : 'EAT';
+        $repeatChecked = $schedActive && $existingCadence !== 'once';
+        $laterChecked = $schedActive && (
+            $existingCadence === 'once'
+            || (function_exists('company_sms_schedule_is_exact_first') && company_sms_schedule_is_exact_first($existingSchedule))
+        );
       ?>
-      <div class="sms-repeat" style="margin-top:14px;padding-top:12px;border-top:1px solid var(--line, #e5e7eb)">
+      <div class="sms-schedule">
+        <h3 class="sms-schedule-title">Schedule</h3>
         <?php if ($schedActive): ?>
-          <p class="hint" style="margin:0 0 10px">
+          <div class="sms-schedule-active">
             <span class="pill"><?= h(company_sms_schedule_label($existingSchedule)) ?></span>
-            · sends 8am–8pm desk time · 1 credit each
-          </p>
-          <button class="btn ghost sm" type="submit" name="action" value="cancel_sms_schedule">Cancel schedule</button>
-        <?php else: ?>
-          <label style="display:flex;align-items:flex-start;gap:8px;margin:0;font-weight:500;cursor:pointer">
-            <input type="checkbox" name="sms_repeat" value="1" id="sms-repeat" style="margin-top:3px" onchange="document.getElementById('sms-repeat-opts').hidden=!this.checked">
-            <span>Repeat automatically</span>
-          </label>
-          <div id="sms-repeat-opts" hidden style="margin-top:10px;padding-left:26px">
-            <label for="sms_cadence" style="margin:0 0 4px">When</label>
-            <select id="sms_cadence" name="sms_cadence">
-              <?php foreach ($cadenceOptions as $ck => $cl): ?>
-                <option value="<?= h($ck) ?>" <?= $defaultCadence === $ck ? 'selected' : '' ?>><?= h($cl) ?></option>
-              <?php endforeach; ?>
-            </select>
-            <label for="sms_max" style="margin-top:10px">Max auto sends</label>
-            <input id="sms_max" name="sms_max" type="number" min="1" max="12" value="<?= (int) $defaultMax ?>" style="max-width:6rem">
-            <p class="hint" style="margin:8px 0 0">Each auto send uses 1 SMS credit. Stops when paid or credits run out. Quiet hours 8am–8pm.</p>
+            <p class="hint">1 credit when it sends · repeats use quiet hours 8am–8pm · an exact Send later time is not blocked by quiet hours · hourly cron may send in the hour at or after the time</p>
+            <button class="btn ghost" type="submit" name="action" value="cancel_sms_schedule">Cancel schedule</button>
           </div>
         <?php endif; ?>
+        <label class="sms-check" for="sms-later">
+          <input type="checkbox" name="sms_later" value="1" id="sms-later" <?= $laterChecked ? 'checked' : '' ?>>
+          <span>Send later</span>
+        </label>
+        <div class="sms-schedule-panel" id="sms-later-opts" <?= $laterChecked ? '' : 'hidden' ?>>
+          <div class="sms-schedule-row">
+            <div>
+              <label for="sms_later_date">Date</label>
+              <input id="sms_later_date" name="sms_later_date" type="date" value="<?= h($defaultLater->format('Y-m-d')) ?>">
+            </div>
+            <div>
+              <label for="sms_later_time">Time</label>
+              <input id="sms_later_time" name="sms_later_time" type="time" value="<?= h($defaultLater->format('H:i')) ?>">
+            </div>
+          </div>
+          <p class="hint">Desk time (<?= h($tzAbbr) ?>). Sends around <?= h($defaultLater->format('g:i A')) ?> <?= h($tzAbbr) ?> on the hourly cron at or after this time — quiet hours do not block this pick. 1 credit then.</p>
+        </div>
+        <label class="sms-check" for="sms-repeat">
+          <input type="checkbox" name="sms_repeat" value="1" id="sms-repeat" <?= $repeatChecked ? 'checked' : '' ?>>
+          <span>Repeat automatically</span>
+        </label>
+        <div class="sms-schedule-panel" id="sms-repeat-opts" <?= $repeatChecked ? '' : 'hidden' ?>>
+          <div class="sms-schedule-row">
+            <div>
+              <label for="sms_cadence">When</label>
+              <select id="sms_cadence" name="sms_cadence">
+                <?php foreach ($cadenceOptions as $ck => $cl): ?>
+                  <option value="<?= h($ck) ?>" <?= $defaultCadence === $ck ? 'selected' : '' ?>><?= h($cl) ?></option>
+                <?php endforeach; ?>
+              </select>
+            </div>
+            <div>
+              <label for="sms_max">Max auto sends</label>
+              <input id="sms_max" name="sms_max" type="number" min="1" max="12" value="<?= (int) $defaultMax ?>">
+            </div>
+          </div>
+          <p class="hint">Each auto send uses 1 SMS credit. Stops when paid or credits run out. Repeat sends use quiet hours 8am–8pm. With Send later, the first send is at your chosen time, then these repeats follow.</p>
+        </div>
       </div>
     <?php endif; ?>
     <?php if ($credits < 1): ?>
@@ -996,13 +1074,33 @@ layout_start('Send SMS', $user);
         before sending (EgoSMS pool balance does not unlock desk sends).
       </p>
     <?php endif; ?>
-    <div class="actions" style="margin-top:16px">
-      <button class="btn" type="submit" <?= $credits < 1 ? 'disabled' : '' ?>><?= icon('send') ?>Send SMS</button>
+    <div class="sms-schedule-actions actions">
+      <button class="btn" type="submit" name="action" value="send_now" <?= $credits < 1 ? 'disabled' : '' ?>><?= icon('send') ?>Send SMS</button>
+      <?php if ($canSchedule): ?>
+        <button class="btn ghost" type="submit" name="action" value="schedule_later" id="sms-later-btn" <?= $credits < 1 ? 'disabled' : '' ?>>Send later</button>
+      <?php endif; ?>
       <?php if ($docId > 0): ?>
         <a class="btn ghost" href="<?= h(url('desk_mail.php?type=reminder&id=' . $docId)) ?>"><?= icon('whatsapp', 16) ?>WhatsApp instead</a>
       <?php endif; ?>
     </div>
   </div>
 </form>
+<?php if ($canSchedule): ?>
+<script>
+(function () {
+  var later = document.getElementById('sms-later');
+  var laterOpts = document.getElementById('sms-later-opts');
+  var repeat = document.getElementById('sms-repeat');
+  var repeatOpts = document.getElementById('sms-repeat-opts');
+  function sync() {
+    if (laterOpts) laterOpts.hidden = !(later && later.checked);
+    if (repeatOpts) repeatOpts.hidden = !(repeat && repeat.checked);
+  }
+  if (later) later.addEventListener('change', sync);
+  if (repeat) repeat.addEventListener('change', sync);
+  sync();
+})();
+</script>
+<?php endif; ?>
 <?php endif; ?>
 <?php layout_end(); ?>
