@@ -8,13 +8,12 @@
   }
 
   function isInstalledApp() {
+    // Only true installed-app windows. fullscreen/minimal-ui false-positives
+    // made the public Home look "installed" and broke marketing visits.
     if (window.navigator.standalone === true) {
       return true;
     }
-    return displayMode('standalone')
-      || displayMode('fullscreen')
-      || displayMode('minimal-ui')
-      || displayMode('window-controls-overlay');
+    return displayMode('standalone');
   }
 
   function storageFlag(key) {

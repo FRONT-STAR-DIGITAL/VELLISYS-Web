@@ -16,10 +16,7 @@
     if (window.navigator.standalone === true) {
       return true;
     }
-    return displayMode('standalone')
-      || displayMode('fullscreen')
-      || displayMode('minimal-ui')
-      || displayMode('window-controls-overlay');
+    return displayMode('standalone');
   }
 
   function urlBase64ToUint8Array(base64String) {

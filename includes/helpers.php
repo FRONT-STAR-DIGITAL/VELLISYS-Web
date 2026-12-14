@@ -7501,11 +7501,13 @@ function desk_manage_items(): array
         ['icon' => 'invoice', 'title' => 'Invoices', 'body' => 'Issue full or part-paid invoices. Balances stay visible until they are cleared.'],
         ['icon' => 'receipt', 'title' => 'Receipts', 'body' => 'Record what came in. RECEIVED and DUE print on the sheet, in your currency.'],
         ['icon' => 'expense', 'title' => 'Expenses', 'body' => 'Log what the company spent - fuel, rent, suppliers - with your tax and currency on the same desk as the sales books.'],
+        ['icon' => 'phone', 'title' => 'Automated SMS', 'body' => 'Text clients from the desk. Send a payment reminder to a debtor now, schedule it for later, or repeat until the balance is paid.'],
+        ['icon' => 'package', 'title' => 'Stock', 'body' => 'Track items and quantities by branch, see low-stock alerts, run counts and adjustments, open and close the Sale till, and see stock value at cost and sell.'],
         ['icon' => 'calendar', 'title' => 'Planner', 'body' => 'Notes, budget targets and a calendar for programmes, appointments and deadlines, with priority when it matters.'],
         ['icon' => 'reports', 'title' => 'Profit & Loss', 'body' => 'See net profit for any date range. Record other income and costs beside invoices and expenses.'],
         ['icon' => 'truck', 'title' => 'Delivery notes', 'body' => 'List what left the store, with quantities. No prices - goods out, not a bill.'],
         ['icon' => 'file', 'title' => 'Custom documents', 'body' => 'A form you set up once - fields, a body, or both - on the same branded paper as the rest of the books.'],
-        ['icon' => 'clients', 'title' => 'Debtors', 'body' => 'See who still owes you. Send a reminder from the row, from the company mailbox.'],
+        ['icon' => 'clients', 'title' => 'Debtors', 'body' => 'See who still owes you. Send an SMS reminder from the row - now, later, or on a repeat schedule until they pay.'],
         ['icon' => 'bank', 'title' => 'Creditors', 'body' => 'Track suppliers you still need to pay. Note a payment or write to them from the desk.'],
         ['icon' => 'letter', 'title' => 'Letters', 'body' => 'Headed letters on the same document design as the books. Print, email, or download a Word letterhead and type your own content.'],
         ['icon' => 'send', 'title' => 'Send emails', 'body' => 'Quotations, invoices, receipts, letters and reminders leave from your assigned mailbox.'],
@@ -7809,7 +7811,8 @@ function folio_css_links(bool $critical = true, ?bool $sheet = null): void
 
 function folio_pwa_detect_script(): void
 {
-    echo '<script>(function(){var d=document.documentElement;if(navigator.standalone===true){d.classList.add("is-pwa");return}var m=["standalone","fullscreen","minimal-ui","window-controls-overlay"];for(var i=0;i<m.length;i++){try{if(window.matchMedia("(display-mode: "+m[i]+")").matches){d.classList.add("is-pwa");return}}catch(e){}}})();</script>';
+    // Match pwa-standalone.js: only true installed-app windows (not fullscreen/minimal-ui).
+    echo '<script>(function(){var d=document.documentElement;try{if(navigator.standalone===true){d.classList.add("is-pwa");return}}catch(e){}try{if(window.matchMedia("(display-mode: standalone)").matches){d.classList.add("is-pwa")}}catch(e2){}})();</script>';
 }
 
 function folio_landing_head(): void

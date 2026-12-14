@@ -47,6 +47,8 @@ $askDraft = $_SESSION['ask_draft'] ?? [];
           <li>Quotations</li>
           <li>Invoices</li>
           <li>Receipts</li>
+          <li>SMS reminders</li>
+          <li>Stock</li>
           <li>Reports</li>
         </ul>
         <div class="lp-cta">
@@ -212,7 +214,7 @@ $askDraft = $_SESSION['ask_draft'] ?? [];
     <section class="lp-manage" id="what-you-manage" data-reveal>
       <p class="lp-kicker">The desk</p>
       <h2>What you get to manage</h2>
-      <p class="lp-manage-lead">Quotations, invoices, receipts and expenses live together, in the company branding. Planner, profit and loss, delivery notes, letters, who owes you, who you still need to pay, and extra branches on Business and Pro sit beside them.</p>
+      <p class="lp-manage-lead">Quotations, invoices, receipts and expenses live together, in the company branding. Add automated SMS payment reminders for debtors, stock tracking with counts and till days, planner, profit and loss, delivery notes, letters, who you still need to pay, and extra branches on Business and Pro.</p>
       <div class="lp-manage-grid">
         <?php foreach ($manage as $item): ?>
           <article>
