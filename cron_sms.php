@@ -2,11 +2,12 @@
 declare(strict_types=1);
 
 /**
- * Daily EgoSMS expiry reminders (soon ≤2 days + expired once).
+ * Daily EgoSMS expiry reminders + debtor auto SMS schedules.
  *
  * Auth: ?key=… matching FOLIO_CRON_SMS_SECRET (or egosms_cron_secret in platform settings).
- * Example Dokploy cron (once daily, Kampala morning):
+ * Host cron (hourly recommended for auto reminders; quiet hours 08:00–20:00 desk TZ):
  *   curl -fsS "https://YOUR_HOST/cron_sms.php?key=$FOLIO_CRON_SMS_SECRET"
+ * Secret stays in the host env / Dokploy — do not paste it into chat.
  */
 require __DIR__ . '/includes/bootstrap.php';
 
@@ -32,3 +33,13 @@ echo 'ok checked=' . (int) $stats['checked']
     . ' skipped=' . (int) $stats['skipped']
     . ' failed=' . (int) $stats['failed']
     . "\n";
+
+if (function_exists('company_sms_schedule_run')) {
+    $sched = company_sms_schedule_run();
+    echo 'debtor_sms checked=' . (int) $sched['checked']
+        . ' sent=' . (int) $sched['sent']
+        . ' skipped=' . (int) $sched['skipped']
+        . ' paused=' . (int) $sched['paused']
+        . ' done=' . (int) $sched['done']
+        . "\n";
+}

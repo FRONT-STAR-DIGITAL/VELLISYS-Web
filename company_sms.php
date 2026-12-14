@@ -799,6 +799,7 @@ if (!$company || !company_sms_enabled($company)) {
 
 $kind = strtolower(trim((string) ($_GET['kind'] ?? post('kind') ?: 'balance')));
 $labels = company_sms_template_labels();
+unset($labels['auto_reminder']);
 if (!isset($labels[$kind])) {
     $kind = 'balance';
 }
@@ -838,8 +839,22 @@ $phoneDisplay = $phone !== '' && function_exists('phone_format_international')
     ? phone_format_international($phone)
     : $phone;
 
+$existingSchedule = ($docId > 0 && function_exists('company_sms_schedule_for_document'))
+    ? company_sms_schedule_for_document($cid, $docId)
+    : null;
+$canSchedule = $docId > 0 && $doc && function_exists('document_is_open_debtor') && document_is_open_debtor($doc)
+    && function_exists('company_sms_schedule_upsert');
+$cadenceOptions = function_exists('company_sms_schedule_cadence_options')
+    ? company_sms_schedule_cadence_options()
+    : [];
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     csrf_check();
+    if (post('action') === 'cancel_sms_schedule' && $docId > 0 && function_exists('company_sms_schedule_cancel')) {
+        company_sms_schedule_cancel($cid, $docId);
+        flash('Auto reminder cancelled.');
+        redirect(company_sms_href($partyId, $docId, $kind));
+    }
     $fresh = db_one('SELECT * FROM companies WHERE id = ?', 'i', [$cid]) ?: $company;
     $sent = company_sms_send_manual(
         $fresh,
@@ -852,7 +867,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     );
     if (!empty($sent['ok'])) {
         $left = (int) ($sent['credits'] ?? 0);
-        flash('SMS sent to ' . ($phoneDisplay !== '' ? $phoneDisplay : 'the client') . '. ' . $left . ' credit' . ($left === 1 ? '' : 's') . ' left.');
+        $msg = 'SMS sent to ' . ($phoneDisplay !== '' ? $phoneDisplay : 'the client') . '. ' . $left . ' credit' . ($left === 1 ? '' : 's') . ' left.';
+        if ($canSchedule && !empty($_POST['sms_repeat'])) {
+            $cadence = (string) ($_POST['sms_cadence'] ?? 'every_7');
+            $maxSends = (int) ($_POST['sms_max'] ?? COMPANY_SMS_SCHEDULE_DEFAULT_MAX);
+            $sched = company_sms_schedule_upsert(
+                $fresh,
+                $doc,
+                $cadence,
+                $maxSends,
+                (int) ($user['id'] ?? 0)
+            );
+            if (!empty($sched['ok'])) {
+                $msg .= ' Auto reminder scheduled.';
+            }
+        }
+        flash($msg);
         if ($docId > 0) {
             redirect('document_view.php?id=' . $docId);
         }
@@ -923,6 +953,42 @@ layout_start('Send SMS', $user);
     <label for="preview" style="margin-top:12px">Message preview</label>
     <textarea id="preview" rows="4" readonly><?= h($preview) ?></textarea>
     <p class="hint"><?= function_exists('mb_strlen') ? mb_strlen($preview) : strlen($preview) ?> / <?= (int) SMS_MAX_LEN ?> characters · 1 credit if sent · includes business name</p>
+    <?php if ($canSchedule): ?>
+      <?php
+        $schedActive = $existingSchedule && in_array((string) ($existingSchedule['status'] ?? ''), ['active', 'paused'], true);
+        $defaultCadence = $schedActive
+            ? (string) ($existingSchedule['cadence'] ?? 'every_7')
+            : 'every_7';
+        $defaultMax = $schedActive
+            ? (int) ($existingSchedule['max_sends'] ?? COMPANY_SMS_SCHEDULE_DEFAULT_MAX)
+            : COMPANY_SMS_SCHEDULE_DEFAULT_MAX;
+      ?>
+      <div class="sms-repeat" style="margin-top:14px;padding-top:12px;border-top:1px solid var(--line, #e5e7eb)">
+        <?php if ($schedActive): ?>
+          <p class="hint" style="margin:0 0 10px">
+            <span class="pill"><?= h(company_sms_schedule_label($existingSchedule)) ?></span>
+            · sends 8am–8pm desk time · 1 credit each
+          </p>
+          <button class="btn ghost sm" type="submit" name="action" value="cancel_sms_schedule">Cancel schedule</button>
+        <?php else: ?>
+          <label style="display:flex;align-items:flex-start;gap:8px;margin:0;font-weight:500;cursor:pointer">
+            <input type="checkbox" name="sms_repeat" value="1" id="sms-repeat" style="margin-top:3px" onchange="document.getElementById('sms-repeat-opts').hidden=!this.checked">
+            <span>Repeat automatically</span>
+          </label>
+          <div id="sms-repeat-opts" hidden style="margin-top:10px;padding-left:26px">
+            <label for="sms_cadence" style="margin:0 0 4px">When</label>
+            <select id="sms_cadence" name="sms_cadence">
+              <?php foreach ($cadenceOptions as $ck => $cl): ?>
+                <option value="<?= h($ck) ?>" <?= $defaultCadence === $ck ? 'selected' : '' ?>><?= h($cl) ?></option>
+              <?php endforeach; ?>
+            </select>
+            <label for="sms_max" style="margin-top:10px">Max auto sends</label>
+            <input id="sms_max" name="sms_max" type="number" min="1" max="12" value="<?= (int) $defaultMax ?>" style="max-width:6rem">
+            <p class="hint" style="margin:8px 0 0">Each auto send uses 1 SMS credit. Stops when paid or credits run out. Quiet hours 8am–8pm.</p>
+          </div>
+        <?php endif; ?>
+      </div>
+    <?php endif; ?>
     <?php if ($credits < 1): ?>
       <p class="flash flash-err" style="margin:12px 0 0">
         <?= icon('alert', 16) ?>No SMS credits left.

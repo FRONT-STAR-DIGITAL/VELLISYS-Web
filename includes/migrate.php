@@ -56,7 +56,7 @@ function db_has_column(mysqli $db, string $table, string $column, bool $refresh 
 /** Bump when folio_ensure_* / migrate paths change so one request re-runs schema ensures after deploy. */
 function folio_schema_stamp(): string
 {
-    return '93';
+    return '94';
 }
 
 /** Wholesale price list: stock.wholesale_price + parties.price_list (module-gated). */
@@ -210,6 +210,37 @@ function folio_ensure_company_sms_credits(mysqli $db): void
       KEY company_sms_orders_company (company_id),
       KEY company_sms_orders_status (status),
       KEY company_sms_orders_tracking (pesapal_tracking)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    folio_ensure_company_sms_schedules($db);
+}
+
+/** Per-invoice auto SMS reminders from Debtors → Send SMS. */
+function folio_ensure_company_sms_schedules(mysqli $db): void
+{
+    static $ready = false;
+    if ($ready) {
+        return;
+    }
+    $ready = true;
+    @$db->query("CREATE TABLE IF NOT EXISTS company_sms_schedules (
+      id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+      company_id INT UNSIGNED NOT NULL DEFAULT 0,
+      document_id INT UNSIGNED NOT NULL DEFAULT 0,
+      party_id INT UNSIGNED NOT NULL DEFAULT 0,
+      user_id INT UNSIGNED NOT NULL DEFAULT 0,
+      cadence VARCHAR(20) NOT NULL DEFAULT 'every_7',
+      max_sends TINYINT UNSIGNED NOT NULL DEFAULT 3,
+      remaining TINYINT UNSIGNED NOT NULL DEFAULT 3,
+      next_run_at DATETIME NOT NULL,
+      status VARCHAR(20) NOT NULL DEFAULT 'active',
+      last_claim_key VARCHAR(64) NOT NULL DEFAULT '',
+      last_sent_at DATETIME NULL,
+      pause_reason VARCHAR(80) NOT NULL DEFAULT '',
+      created_at DATETIME NOT NULL,
+      updated_at DATETIME NOT NULL,
+      UNIQUE KEY company_sms_schedules_doc (company_id, document_id),
+      KEY company_sms_schedules_run (status, next_run_at),
+      KEY company_sms_schedules_company (company_id)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
 }
 
@@ -2069,7 +2100,8 @@ function folio_migrate(mysqli $db): void
     folio_ensure_renewal_orders($db);
     folio_ensure_platform_alert_company($db);
     folio_ensure_company_sms_credits($db);
-    // company_sms_orders lives inside folio_ensure_company_sms_credits (stamp 90).
+    // company_sms_orders + schedules live inside folio_ensure_company_sms_credits (stamp 94).
+    folio_ensure_company_sms_schedules($db);
     folio_ensure_company_efris($db);
     folio_ensure_sms_expired_notice($db);
     folio_ensure_renewal_invoice($db);

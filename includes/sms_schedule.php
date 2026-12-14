@@ -1,0 +1,559 @@
+<?php
+declare(strict_types=1);
+
+/**
+ * Minimal auto SMS reminders for open debtors (from Send SMS form).
+ * Quiet hours: 08:00–20:00 desk timezone. Cron + throttled lazy runner.
+ */
+
+const COMPANY_SMS_SCHEDULE_QUIET_START = 8;
+const COMPANY_SMS_SCHEDULE_QUIET_END = 20;
+const COMPANY_SMS_SCHEDULE_DEFAULT_MAX = 3;
+const COMPANY_SMS_SCHEDULE_BATCH = 80;
+
+/** @return array<string,string> */
+function company_sms_schedule_cadence_options(): array
+{
+    return [
+        'on_due' => 'On due date',
+        'every_3' => 'Every 3 days',
+        'every_7' => 'Every 7 days',
+    ];
+}
+
+function company_sms_schedule_normalize_cadence(string $raw): string
+{
+    $raw = strtolower(trim($raw));
+    return array_key_exists($raw, company_sms_schedule_cadence_options()) ? $raw : 'every_7';
+}
+
+function company_sms_schedule_normalize_max(int $max): int
+{
+    return max(1, min(12, $max > 0 ? $max : COMPANY_SMS_SCHEDULE_DEFAULT_MAX));
+}
+
+function company_sms_schedule_ensure_table(): void
+{
+    if (function_exists('folio_ensure_company_sms_schedules')) {
+        folio_ensure_company_sms_schedules(db());
+    }
+}
+
+function company_sms_schedule_desk_now(?array $company = null): DateTimeImmutable
+{
+    $tzName = 'Africa/Kampala';
+    try {
+        if ($company && function_exists('sanitize_company_timezone')) {
+            $tzName = sanitize_company_timezone((string) ($company['timezone'] ?? $tzName));
+        } elseif (function_exists('company_timezone_id')) {
+            $tzName = company_timezone_id();
+        }
+        return new DateTimeImmutable('now', new DateTimeZone($tzName));
+    } catch (Throwable $e) {
+        return new DateTimeImmutable('now', new DateTimeZone('Africa/Kampala'));
+    }
+}
+
+function company_sms_schedule_in_quiet_window(DateTimeImmutable $now): bool
+{
+    $h = (int) $now->format('G');
+    return $h >= COMPANY_SMS_SCHEDULE_QUIET_START && $h < COMPANY_SMS_SCHEDULE_QUIET_END;
+}
+
+function company_sms_schedule_next_slot(DateTimeImmutable $from, string $cadence, ?string $dueDate): DateTimeImmutable
+{
+    $cadence = company_sms_schedule_normalize_cadence($cadence);
+    $atEight = static function (DateTimeImmutable $d): DateTimeImmutable {
+        return $d->setTime(COMPANY_SMS_SCHEDULE_QUIET_START, 0, 0);
+    };
+    if ($cadence === 'on_due') {
+        $due = trim((string) $dueDate);
+        if ($due !== '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $due)) {
+            $dueDt = $atEight(new DateTimeImmutable($due, $from->getTimezone()));
+            if ($dueDt > $from) {
+                return $dueDt;
+            }
+        }
+        // Due already passed: next quiet morning.
+        $tomorrow = $atEight($from->modify('+1 day'));
+        if ($from->format('G') < COMPANY_SMS_SCHEDULE_QUIET_START) {
+            return $atEight($from);
+        }
+        return $tomorrow;
+    }
+    $days = $cadence === 'every_3' ? 3 : 7;
+    $next = $atEight($from->modify('+' . $days . ' days'));
+    return $next;
+}
+
+/**
+ * @return array{ok:bool,error?:string,schedule?:array}
+ */
+function company_sms_schedule_upsert(
+    array $company,
+    array $doc,
+    string $cadence,
+    int $maxSends,
+    int $userId = 0
+): array {
+    company_sms_schedule_ensure_table();
+    $cid = (int) ($company['id'] ?? 0);
+    $docId = (int) ($doc['id'] ?? 0);
+    $partyId = (int) ($doc['party_id'] ?? 0);
+    if ($cid < 1 || $docId < 1 || $partyId < 1) {
+        return ['ok' => false, 'error' => 'Document is missing.'];
+    }
+    if (!function_exists('document_is_open_debtor') || !document_is_open_debtor($doc)) {
+        return ['ok' => false, 'error' => 'Only open balances can be scheduled.'];
+    }
+    $cadence = company_sms_schedule_normalize_cadence($cadence);
+    $maxSends = company_sms_schedule_normalize_max($maxSends);
+    $now = company_sms_schedule_desk_now($company);
+    $next = company_sms_schedule_next_slot($now, $cadence, (string) ($doc['due_date'] ?? ''));
+    // on_due with max>1 still only fires once on/after due (remaining = 1).
+    $remaining = $cadence === 'on_due' ? 1 : $maxSends;
+    $stamp = $now->format('Y-m-d H:i:s');
+    $nextStr = $next->format('Y-m-d H:i:s');
+    try {
+        $existing = company_sms_schedule_for_document($cid, $docId);
+        if ($existing) {
+            db_exec(
+                'UPDATE company_sms_schedules
+                 SET party_id=?, user_id=?, cadence=?, max_sends=?, remaining=?, next_run_at=?,
+                     status=?, last_claim_key=\'\', pause_reason=\'\', updated_at=?
+                 WHERE id=?',
+                'iisiiissi',
+                [
+                    $partyId,
+                    $userId,
+                    $cadence,
+                    $maxSends,
+                    $remaining,
+                    $nextStr,
+                    'active',
+                    $stamp,
+                    (int) $existing['id'],
+                ]
+            );
+            $row = company_sms_schedule_by_id((int) $existing['id']);
+        } else {
+            $newId = db_exec(
+                'INSERT INTO company_sms_schedules
+                 (company_id, document_id, party_id, user_id, cadence, max_sends, remaining, next_run_at, status, created_at, updated_at)
+                 VALUES (?,?,?,?,?,?,?,?,?,?,?)',
+                'iiiisiissss',
+                [
+                    $cid,
+                    $docId,
+                    $partyId,
+                    $userId,
+                    $cadence,
+                    $maxSends,
+                    $remaining,
+                    $nextStr,
+                    'active',
+                    $stamp,
+                    $stamp,
+                ]
+            );
+            $row = company_sms_schedule_by_id((int) $newId);
+        }
+        if (!$row) {
+            return ['ok' => false, 'error' => 'Could not save the schedule.'];
+        }
+        return ['ok' => true, 'schedule' => $row];
+    } catch (Throwable $e) {
+        return ['ok' => false, 'error' => 'Could not save the schedule.'];
+    }
+}
+
+function company_sms_schedule_by_id(int $id): ?array
+{
+    if ($id < 1) {
+        return null;
+    }
+    try {
+        return db_one('SELECT * FROM company_sms_schedules WHERE id = ?', 'i', [$id]) ?: null;
+    } catch (Throwable $e) {
+        return null;
+    }
+}
+
+function company_sms_schedule_for_document(int $companyId, int $documentId): ?array
+{
+    if ($companyId < 1 || $documentId < 1) {
+        return null;
+    }
+    company_sms_schedule_ensure_table();
+    try {
+        return db_one(
+            'SELECT * FROM company_sms_schedules WHERE company_id = ? AND document_id = ? LIMIT 1',
+            'ii',
+            [$companyId, $documentId]
+        ) ?: null;
+    } catch (Throwable $e) {
+        return null;
+    }
+}
+
+/** @return array<int,array> keyed by document_id */
+function company_sms_schedules_for_documents(int $companyId, array $documentIds): array
+{
+    $out = [];
+    $ids = array_values(array_unique(array_filter(array_map('intval', $documentIds))));
+    if ($companyId < 1 || !$ids) {
+        return $out;
+    }
+    company_sms_schedule_ensure_table();
+    try {
+        $ph = implode(',', array_fill(0, count($ids), '?'));
+        $types = 'i' . str_repeat('i', count($ids));
+        $rows = db_all(
+            "SELECT * FROM company_sms_schedules
+             WHERE company_id = ? AND document_id IN ($ph) AND status IN ('active','paused')",
+            $types,
+            array_merge([$companyId], $ids)
+        );
+        foreach ($rows as $row) {
+            $out[(int) $row['document_id']] = $row;
+        }
+    } catch (Throwable $e) {
+    }
+    return $out;
+}
+
+function company_sms_schedule_cancel(int $companyId, int $documentId): bool
+{
+    if ($companyId < 1 || $documentId < 1) {
+        return false;
+    }
+    company_sms_schedule_ensure_table();
+    try {
+        $now = function_exists('desk_now') ? desk_now()->format('Y-m-d H:i:s') : date('Y-m-d H:i:s');
+        db_exec(
+            "UPDATE company_sms_schedules SET status='cancelled', updated_at=?
+             WHERE company_id=? AND document_id=? AND status IN ('active','paused')",
+            'sii',
+            [$now, $companyId, $documentId]
+        );
+        return true;
+    } catch (Throwable $e) {
+        return false;
+    }
+}
+
+function company_sms_schedule_mark(int $scheduleId, string $status, string $reason = ''): void
+{
+    if ($scheduleId < 1) {
+        return;
+    }
+    $status = strtolower(trim($status));
+    if (!in_array($status, ['active', 'paused', 'done', 'cancelled'], true)) {
+        return;
+    }
+    try {
+        $now = function_exists('desk_now') ? desk_now()->format('Y-m-d H:i:s') : date('Y-m-d H:i:s');
+        db_exec(
+            'UPDATE company_sms_schedules SET status=?, pause_reason=?, updated_at=? WHERE id=?',
+            'sssi',
+            [$status, substr($reason, 0, 80), $now, $scheduleId]
+        );
+    } catch (Throwable $e) {
+    }
+}
+
+function company_sms_schedule_claim(int $scheduleId, string $key): bool
+{
+    if ($scheduleId < 1 || $key === '') {
+        return false;
+    }
+    // schema_meta INSERT = once-only across cron + lazy.
+    try {
+        $metaKey = 'sms_sched_' . $scheduleId . '_' . $key;
+        db_exec("INSERT INTO schema_meta (k, v) VALUES (?, '1')", 's', [$metaKey]);
+        db_exec(
+            'UPDATE company_sms_schedules SET last_claim_key=?, updated_at=? WHERE id=?',
+            'ssi',
+            [
+                substr($key, 0, 64),
+                function_exists('desk_now') ? desk_now()->format('Y-m-d H:i:s') : date('Y-m-d H:i:s'),
+                $scheduleId,
+            ]
+        );
+        return true;
+    } catch (Throwable $e) {
+        return false;
+    }
+}
+
+function company_sms_schedule_label(?array $schedule): string
+{
+    if (!$schedule) {
+        return '';
+    }
+    $opts = company_sms_schedule_cadence_options();
+    $cadence = (string) ($schedule['cadence'] ?? '');
+    $label = $opts[$cadence] ?? $cadence;
+    $left = (int) ($schedule['remaining'] ?? 0);
+    $status = (string) ($schedule['status'] ?? '');
+    if ($status === 'paused') {
+        return 'Paused · ' . $label;
+    }
+    if ($status === 'active') {
+        return 'Scheduled · ' . $label . ($left > 0 ? (' · ' . $left . ' left') : '');
+    }
+    return $label;
+}
+
+/**
+ * Send one auto reminder for a loaded schedule row.
+ *
+ * @return array{ok:bool,skipped?:bool,error?:string,credits?:int}
+ */
+function company_sms_schedule_send_one(array $schedule): array
+{
+    $id = (int) ($schedule['id'] ?? 0);
+    $cid = (int) ($schedule['company_id'] ?? 0);
+    $docId = (int) ($schedule['document_id'] ?? 0);
+    $partyId = (int) ($schedule['party_id'] ?? 0);
+    if ($id < 1 || $cid < 1 || $docId < 1) {
+        return ['ok' => false, 'error' => 'Schedule incomplete.'];
+    }
+    $company = db_one('SELECT * FROM companies WHERE id = ?', 'i', [$cid]);
+    if (!$company || !company_sms_enabled($company)) {
+        company_sms_schedule_mark($id, 'paused', 'sms_off');
+        return ['ok' => false, 'skipped' => true, 'error' => 'SMS off'];
+    }
+    $credits = company_sms_credits($company);
+    if ($credits < 1) {
+        company_sms_schedule_mark($id, 'paused', 'no_credits');
+        return ['ok' => false, 'skipped' => true, 'error' => 'no_credits', 'credits' => 0];
+    }
+    $doc = function_exists('load_document') ? load_document($docId) : null;
+    if (!$doc || (int) ($doc['company_id'] ?? 0) !== $cid) {
+        company_sms_schedule_mark($id, 'done', 'missing_doc');
+        return ['ok' => false, 'skipped' => true, 'error' => 'missing_doc'];
+    }
+    if (!function_exists('document_is_open_debtor') || !document_is_open_debtor($doc)
+        || (function_exists('document_due_amount') ? document_due_amount($doc) : 0) <= 0.009) {
+        company_sms_schedule_mark($id, 'done', 'paid');
+        return ['ok' => true, 'skipped' => true, 'error' => 'paid'];
+    }
+    $party = function_exists('party_get')
+        ? party_get($partyId)
+        : db_one('SELECT * FROM parties WHERE id = ? AND company_id = ?', 'ii', [$partyId, $cid]);
+    $phone = company_sms_party_phone($party ?: null);
+    if ($phone === '') {
+        // Skip today; try again tomorrow morning.
+        $now = company_sms_schedule_desk_now($company);
+        $next = $now->modify('+1 day')->setTime(COMPANY_SMS_SCHEDULE_QUIET_START, 0, 0);
+        try {
+            db_exec(
+                'UPDATE company_sms_schedules SET next_run_at=?, pause_reason=?, updated_at=? WHERE id=?',
+                'sssi',
+                [
+                    $next->format('Y-m-d H:i:s'),
+                    'no_phone',
+                    $now->format('Y-m-d H:i:s'),
+                    $id,
+                ]
+            );
+        } catch (Throwable $e) {
+        }
+        return ['ok' => false, 'skipped' => true, 'error' => 'no_phone'];
+    }
+
+    $now = company_sms_schedule_desk_now($company);
+    if (!company_sms_schedule_in_quiet_window($now)) {
+        return ['ok' => false, 'skipped' => true, 'error' => 'quiet_hours'];
+    }
+    $claimKey = $now->format('Y-m-d');
+    if (!company_sms_schedule_claim($id, $claimKey)) {
+        return ['ok' => false, 'skipped' => true, 'error' => 'already_claimed'];
+    }
+
+    $dueDate = trim((string) ($doc['due_date'] ?? ''));
+    $kind = ($dueDate !== '' && $dueDate < $now->format('Y-m-d')) ? 'overdue' : 'payment';
+    $amountVars = function_exists('company_sms_resolve_amount')
+        ? company_sms_resolve_amount($doc, $kind, $cid, $partyId)
+        : ['amount' => '', 'ref' => ''];
+    $sent = company_sms_send_manual(
+        $company,
+        $party ?: [],
+        $kind,
+        (string) ($amountVars['amount'] ?? ''),
+        $docId,
+        0,
+        (string) ($amountVars['ref'] ?? ''),
+        'auto_reminder'
+    );
+    if (empty($sent['ok'])) {
+        // Failed send: still advance/pause carefully.
+        if (($sent['error'] ?? '') !== '' && stripos((string) $sent['error'], 'credit') !== false) {
+            company_sms_schedule_mark($id, 'paused', 'no_credits');
+            return ['ok' => false, 'error' => 'no_credits', 'credits' => 0];
+        }
+        // Retry tomorrow on API failure (claim already used for today).
+        $next = $now->modify('+1 day')->setTime(COMPANY_SMS_SCHEDULE_QUIET_START, 0, 0);
+        try {
+            db_exec(
+                'UPDATE company_sms_schedules SET next_run_at=?, updated_at=? WHERE id=?',
+                'ssi',
+                [$next->format('Y-m-d H:i:s'), $now->format('Y-m-d H:i:s'), $id]
+            );
+        } catch (Throwable $e) {
+        }
+        return ['ok' => false, 'error' => (string) ($sent['error'] ?? 'send_failed')];
+    }
+
+    $cadence = company_sms_schedule_normalize_cadence((string) ($schedule['cadence'] ?? 'every_7'));
+    $remaining = max(0, (int) ($schedule['remaining'] ?? 1) - 1);
+    $stamp = $now->format('Y-m-d H:i:s');
+    if ($cadence === 'on_due' || $remaining < 1) {
+        try {
+            db_exec(
+                "UPDATE company_sms_schedules
+                 SET remaining=0, status='done', last_sent_at=?, pause_reason='', updated_at=?
+                 WHERE id=?",
+                'ssi',
+                [$stamp, $stamp, $id]
+            );
+        } catch (Throwable $e) {
+        }
+    } else {
+        $next = company_sms_schedule_next_slot($now, $cadence, $dueDate);
+        try {
+            db_exec(
+                "UPDATE company_sms_schedules
+                 SET remaining=?, next_run_at=?, last_sent_at=?, pause_reason='', updated_at=?
+                 WHERE id=?",
+                'isssi',
+                [$remaining, $next->format('Y-m-d H:i:s'), $stamp, $stamp, $id]
+            );
+        } catch (Throwable $e) {
+        }
+    }
+    return ['ok' => true, 'credits' => (int) ($sent['credits'] ?? 0)];
+}
+
+/**
+ * @return array{checked:int,sent:int,skipped:int,paused:int,done:int}
+ */
+function company_sms_schedule_run(int $limit = COMPANY_SMS_SCHEDULE_BATCH): array
+{
+    $stats = ['checked' => 0, 'sent' => 0, 'skipped' => 0, 'paused' => 0, 'done' => 0];
+    company_sms_schedule_ensure_table();
+    if (!function_exists('sms_egosms_ready') || !sms_egosms_ready()) {
+        return $stats;
+    }
+    $limit = max(1, min(200, $limit));
+    try {
+        $nowUtc = date('Y-m-d H:i:s');
+        $rows = db_all(
+            "SELECT * FROM company_sms_schedules
+             WHERE status = 'active' AND next_run_at <= ?
+             ORDER BY next_run_at ASC
+             LIMIT " . (int) $limit,
+            's',
+            [$nowUtc]
+        );
+    } catch (Throwable $e) {
+        return $stats;
+    }
+    $pausedCompanies = [];
+    foreach ($rows as $schedule) {
+        $stats['checked']++;
+        $cid = (int) ($schedule['company_id'] ?? 0);
+        if (isset($pausedCompanies[$cid])) {
+            $stats['skipped']++;
+            continue;
+        }
+        $res = company_sms_schedule_send_one($schedule);
+        if (!empty($res['ok']) && empty($res['skipped'])) {
+            $stats['sent']++;
+            continue;
+        }
+        if (($res['error'] ?? '') === 'paid' || ($res['error'] ?? '') === 'missing_doc') {
+            $stats['done']++;
+            continue;
+        }
+        if (($res['error'] ?? '') === 'no_credits') {
+            $pausedCompanies[$cid] = true;
+            $stats['paused']++;
+            // Pause other active schedules for this company briefly (same reason).
+            try {
+                db_exec(
+                    "UPDATE company_sms_schedules SET status='paused', pause_reason='no_credits', updated_at=?
+                     WHERE company_id=? AND status='active'",
+                    'si',
+                    [date('Y-m-d H:i:s'), $cid]
+                );
+            } catch (Throwable $e) {
+            }
+            continue;
+        }
+        $stats['skipped']++;
+    }
+    return $stats;
+}
+
+/** Throttled lazy runner (session + 10 minutes). */
+function company_sms_schedule_lazy_run(?int $companyId = null): void
+{
+    $cid = $companyId ?? (function_exists('current_company_id') ? current_company_id() : 0);
+    if ($cid < 1) {
+        return;
+    }
+    $key = 'sms_sched_lazy_' . $cid;
+    $now = time();
+    $last = (int) ($_SESSION[$key] ?? 0);
+    if ($last > 0 && ($now - $last) < 600) {
+        return;
+    }
+    $_SESSION[$key] = $now;
+    try {
+        // Only this desk's due rows (cheap).
+        company_sms_schedule_ensure_table();
+        $rows = db_all(
+            "SELECT * FROM company_sms_schedules
+             WHERE company_id = ? AND status = 'active' AND next_run_at <= ?
+             ORDER BY next_run_at ASC LIMIT 20",
+            'is',
+            [$cid, date('Y-m-d H:i:s')]
+        );
+        foreach ($rows as $schedule) {
+            company_sms_schedule_send_one($schedule);
+        }
+        // Resume paused-for-credits if credits restored.
+        $co = db_one('SELECT sms_credits, sms_enabled FROM companies WHERE id=?', 'i', [$cid]);
+        if ($co && (int) ($co['sms_enabled'] ?? 0) === 1 && (int) ($co['sms_credits'] ?? 0) > 0) {
+            db_exec(
+                "UPDATE company_sms_schedules SET status='active', pause_reason='', updated_at=?
+                 WHERE company_id=? AND status='paused' AND pause_reason='no_credits'",
+                'si',
+                [date('Y-m-d H:i:s'), $cid]
+            );
+        }
+    } catch (Throwable $e) {
+    }
+}
+
+function company_sms_schedule_paused_notice(int $companyId): string
+{
+    if ($companyId < 1) {
+        return '';
+    }
+    try {
+        $n = db_one(
+            "SELECT COUNT(*) AS c FROM company_sms_schedules
+             WHERE company_id=? AND status='paused' AND pause_reason='no_credits'",
+            'i',
+            [$companyId]
+        );
+        if ($n && (int) ($n['c'] ?? 0) > 0) {
+            return 'Auto reminders paused — load SMS credits to resume.';
+        }
+    } catch (Throwable $e) {
+    }
+    return '';
+}

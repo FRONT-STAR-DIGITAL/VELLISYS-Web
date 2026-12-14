@@ -1101,6 +1101,7 @@ function company_sms_template_labels(): array
         'overdue' => 'Overdue',
         'payment' => 'Payment reminder',
         'received' => 'Payment received',
+        'auto_reminder' => 'Auto reminder',
     ];
 }
 
@@ -1506,7 +1507,8 @@ function company_sms_send_manual(
     string $amountLabel = '',
     int $documentId = 0,
     int $userId = 0,
-    string $ref = ''
+    string $ref = '',
+    string $logKind = ''
 ): array {
     $companyId = (int) ($company['id'] ?? 0);
     $partyId = (int) ($party['id'] ?? 0);
@@ -1563,12 +1565,13 @@ function company_sms_send_manual(
     if (!$ok) {
         company_sms_refund_credit($companyId);
     }
+    $logAs = trim($logKind) !== '' ? trim($logKind) : $kind;
     company_sms_log(
         $companyId,
         $partyId,
         $documentId,
         $userId,
-        $kind,
+        $logAs,
         $phone,
         $body,
         $ok,
