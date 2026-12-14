@@ -86,6 +86,19 @@ check(afterCompany.payment_note === 'Pay here', 'section save keeps documents fi
 check(/\.settings-row/.test(css), 'CSS for settings rows');
 check(/min-height:\s*44px/.test(css) && /\.settings-row/.test(css), '44px row height');
 check(/max-width:\s*560px/.test(css), 'centered max width for home');
+check(/@media \(min-width:\s*768px\)/.test(css), 'desktop settings overrides gated at 768px');
+check(
+  /\.settings-layout\.settings-layout-focus\s*\{[\s\S]*?display:\s*block/.test(css),
+  'focused section layout is display:block on desktop (not 188px TOC column)'
+);
+check(
+  /\.settings-home\s*\{[\s\S]*?grid-template-columns:\s*repeat\(2/.test(css),
+  'settings landing is 2-column grid on desktop'
+);
+check(
+  /\.settings-card \.form-grid\s*\{[\s\S]*?grid-template-columns:\s*minmax\(0,\s*1fr\)\s+minmax\(0,\s*1fr\)/.test(css),
+  'settings form fields use 2-column grid on desktop'
+);
 // ?section= is a Settings screen id — must NOT be a list-nav key (that broke Back).
 check(!/category:\s*1,\s*section:\s*1/.test(app), 'app.js does not list-nav-copy section');
 check(/settingsBackNav/.test(app) || /data-settings-home/.test(app), 'Settings Back nav helper present');
