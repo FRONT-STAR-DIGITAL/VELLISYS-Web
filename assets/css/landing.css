@@ -2148,13 +2148,23 @@ html.is-pwa .gate-install,
 html.is-pwa .gate-home {
   display: none !important;
 }
-html.is-pwa,
+/* Lock height/scroll only on sign-in (body.gate). Never freeze marketing Home
+   (body.lp) - including installed desktop app windows that open the site. */
+html.is-pwa:has(body.gate),
 html.is-pwa body.gate {
   height: 100%;
   height: 100dvh;
   max-height: 100dvh;
   overflow: hidden;
   overscroll-behavior: none;
+}
+html.is-pwa:has(body.lp),
+html.is-pwa body.lp {
+  height: auto;
+  max-height: none;
+  overflow-x: clip;
+  overflow-y: visible;
+  overscroll-behavior-x: none;
 }
 html.is-pwa body.gate .gate-shell {
   min-height: 100%;
@@ -2178,18 +2188,24 @@ html.is-pwa body.gate .gate-stack {
   margin-block: auto;
 }
 html.is-pwa body.gate .lp-floats { display: none !important; }
-@media (display-mode: standalone),
-       (display-mode: fullscreen),
-       (display-mode: minimal-ui),
-       (display-mode: window-controls-overlay) {
+@media (display-mode: standalone) {
   .gate-install,
   .gate-home { display: none !important; }
-  html, body.gate {
+  html:has(body.gate),
+  body.gate {
     height: 100%;
     height: 100dvh;
     max-height: 100dvh;
     overflow: hidden;
     overscroll-behavior: none;
+  }
+  html:has(body.lp),
+  body.lp {
+    height: auto;
+    max-height: none;
+    overflow-x: clip;
+    overflow-y: visible;
+    overscroll-behavior-x: none;
   }
   body.gate .gate-shell {
     min-height: 100%;
