@@ -461,6 +461,84 @@ function sms_log(int $companyId, string $kind, string $number, string $message, 
 }
 
 /**
+ * Daily sent/failed counts for super-admin analytics (platform sms_log + desk company_sms_log).
+ *
+ * @return array{days:list<array{date:string,sent:int,failed:int}>,sent:int,failed:int,total:int}
+ */
+function sms_admin_daily_stats(string $from, string $to, int $companyId = 0): array
+{
+    $out = ['days' => [], 'sent' => 0, 'failed' => 0, 'total' => 0];
+    $from = trim($from);
+    $to = trim($to);
+    if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $from) || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $to)) {
+        return $out;
+    }
+    if ($from > $to) {
+        [$from, $to] = [$to, $from];
+    }
+    $bucket = [];
+    $add = static function (string $date, int $sent, int $failed) use (&$bucket): void {
+        if (!isset($bucket[$date])) {
+            $bucket[$date] = ['date' => $date, 'sent' => 0, 'failed' => 0];
+        }
+        $bucket[$date]['sent'] += max(0, $sent);
+        $bucket[$date]['failed'] += max(0, $failed);
+    };
+    try {
+        $platformSql = "SELECT DATE(created_at) AS d,
+                SUM(CASE WHEN status = 'sent' THEN 1 ELSE 0 END) AS sent_n,
+                SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) AS failed_n
+             FROM sms_log
+             WHERE DATE(created_at) >= ? AND DATE(created_at) <= ?";
+        $platformParams = [$from, $to];
+        $platformTypes = 'ss';
+        if ($companyId > 0) {
+            $platformSql .= ' AND company_id = ?';
+            $platformTypes .= 'i';
+            $platformParams[] = $companyId;
+        }
+        $platformSql .= ' GROUP BY DATE(created_at) ORDER BY d ASC';
+        foreach (db_all($platformSql, $platformTypes, $platformParams) as $row) {
+            $d = (string) ($row['d'] ?? '');
+            if ($d !== '') {
+                $add($d, (int) ($row['sent_n'] ?? 0), (int) ($row['failed_n'] ?? 0));
+            }
+        }
+    } catch (Throwable $e) {
+    }
+    try {
+        $deskSql = "SELECT DATE(created_at) AS d,
+                SUM(CASE WHEN status = 'sent' THEN 1 ELSE 0 END) AS sent_n,
+                SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) AS failed_n
+             FROM company_sms_log
+             WHERE DATE(created_at) >= ? AND DATE(created_at) <= ?";
+        $deskParams = [$from, $to];
+        $deskTypes = 'ss';
+        if ($companyId > 0) {
+            $deskSql .= ' AND company_id = ?';
+            $deskTypes .= 'i';
+            $deskParams[] = $companyId;
+        }
+        $deskSql .= ' GROUP BY DATE(created_at) ORDER BY d ASC';
+        foreach (db_all($deskSql, $deskTypes, $deskParams) as $row) {
+            $d = (string) ($row['d'] ?? '');
+            if ($d !== '') {
+                $add($d, (int) ($row['sent_n'] ?? 0), (int) ($row['failed_n'] ?? 0));
+            }
+        }
+    } catch (Throwable $e) {
+    }
+    ksort($bucket);
+    foreach ($bucket as $day) {
+        $out['days'][] = $day;
+        $out['sent'] += (int) $day['sent'];
+        $out['failed'] += (int) $day['failed'];
+    }
+    $out['total'] = $out['sent'] + $out['failed'];
+    return $out;
+}
+
+/**
  * @return array{ok:bool,skipped?:bool,error?:string}
  */
 function sms_notify_company(array $company, string $kind, array $vars): array

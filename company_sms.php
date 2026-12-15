@@ -975,6 +975,37 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         redirect(company_sms_href($partyId, $cancelDocId > 0 ? $cancelDocId : ($docId > 0 ? $docId : null), $kind) . '#sms-waiting');
     }
 
+    if ($postAction === 'edit_sms_schedule' && function_exists('company_sms_schedule_update_waiting')) {
+        $editDocId = (int) (post('document_id') ?: $docId);
+        $freshCo = db_one('SELECT * FROM companies WHERE id = ?', 'i', [$cid]) ?: $company;
+        $parsedEdit = company_sms_schedule_parse_send_at(
+            (string) ($_POST['edit_later_date'] ?? ''),
+            (string) ($_POST['edit_later_time'] ?? ''),
+            $freshCo
+        );
+        if ($editDocId < 1) {
+            flash('That scheduled SMS could not be found.', 'err');
+            redirect(company_sms_href($partyId, $docId > 0 ? $docId : null, $kind) . '#sms-waiting');
+        }
+        if (empty($parsedEdit['ok'])) {
+            flash((string) ($parsedEdit['error'] ?? 'Pick a future date and time.'), 'err');
+            redirect(company_sms_href($partyId, $editDocId, $kind) . '#sms-waiting');
+        }
+        $updated = company_sms_schedule_update_waiting(
+            $freshCo,
+            $editDocId,
+            (string) ($_POST['edit_message'] ?? ''),
+            $parsedEdit['at']
+        );
+        if (!empty($updated['ok'])) {
+            $when = company_sms_schedule_format_when((string) ($updated['schedule']['next_run_at'] ?? ''));
+            flash('Scheduled SMS updated' . ($when !== '' ? (' for ' . $when) : '') . '.');
+            redirect(company_sms_href($partyId, $editDocId, $kind) . '#sms-waiting');
+        }
+        flash((string) ($updated['error'] ?? 'Could not update the scheduled SMS.'), 'err');
+        redirect(company_sms_href($partyId, $editDocId, $kind) . '#sms-waiting');
+    }
+
     $fresh = db_one('SELECT * FROM companies WHERE id = ?', 'i', [$cid]) ?: $company;
     $uid = (int) ($user['id'] ?? 0);
     $wantRepeat = !empty($_POST['sms_repeat']);
@@ -1070,6 +1101,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
     flash((string) ($sent['error'] ?? 'SMS failed.'), 'err');
     redirect(company_sms_href($partyId, $docId > 0 ? $docId : null, $kind));
+}
+
+if (function_exists('company_sms_schedule_lazy_run')) {
+    company_sms_schedule_lazy_run($cid);
 }
 
 $waitingSchedules = function_exists('company_sms_schedules_waiting')
@@ -1320,37 +1355,78 @@ layout_start('Send SMS', $user);
 
 <div class="card form-wide sms-history" id="sms-waiting" style="margin-top:16px">
   <div class="card-head"><h2><?= icon('clock', 16) ?>Waiting</h2></div>
+  <p class="hint" style="padding:0 22px;margin:0 0 10px">
+    Times shown are when the SMS is due. It sends on the next hourly check (or sooner if someone opens Debtors / Send SMS after that time) - not always at the exact minute.
+  </p>
   <?php if (!$waitingSchedules): ?>
     <p class="hint" style="padding:0 22px 18px;margin:0">No scheduled SMS waiting for this client<?= $docId > 0 ? ' / invoice' : '' ?>.</p>
   <?php else: ?>
-    <div class="sms-history-list">
-      <?php foreach ($waitingSchedules as $wRow):
-          $wWhen = company_sms_schedule_format_when((string) ($wRow['next_run_at'] ?? ''));
-          $wLabel = company_sms_schedule_label($wRow);
-          $wStatus = (string) ($wRow['status'] ?? 'active');
-          $wBody = trim((string) ($wRow['message_body'] ?? ''));
-          $wDoc = (int) ($wRow['document_id'] ?? 0);
-          $wSnippet = $wBody !== '' ? $wBody : 'Uses SMS template when it sends';
-          ?>
-        <article class="sms-history-row">
-          <div class="sms-history-main">
-            <strong><?= h($wWhen !== '' ? $wWhen : 'Time not set') ?></strong>
-            <span class="pill"><?= h($wLabel) ?></span>
-            <?php if ($wStatus === 'paused'): ?><span class="pill">Paused</span><?php endif; ?>
-            <p class="sms-history-snippet"><?= h($wSnippet) ?></p>
-            <p class="hint" style="margin:4px 0 0">To <?= h($phoneDisplay !== '' ? $phoneDisplay : 'client phone') ?><?= $wDoc > 0 ? ' · Invoice #' . $wDoc : '' ?></p>
-          </div>
-          <?php if ($wDoc > 0 && function_exists('company_sms_schedule_cancel')): ?>
-            <form method="post" class="sms-history-actions">
-              <?= csrf_field() ?>
-              <input type="hidden" name="party_id" value="<?= (int) $partyId ?>">
-              <input type="hidden" name="document_id" value="<?= $wDoc ?>">
-              <input type="hidden" name="kind" value="<?= h($kind) ?>">
-              <button class="btn ghost sm" type="submit" name="action" value="cancel_sms_schedule">Cancel</button>
-            </form>
-          <?php endif; ?>
-        </article>
-      <?php endforeach; ?>
+    <div class="table-scroll sms-history-table-wrap">
+      <table class="grid sms-history-table">
+        <thead>
+          <tr>
+            <th>Send at</th>
+            <th>To</th>
+            <th>Message</th>
+            <th>Status</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          <?php foreach ($waitingSchedules as $wRow):
+              $wRaw = (string) ($wRow['next_run_at'] ?? '');
+              $wWhen = company_sms_schedule_format_when($wRaw);
+              $wLabel = company_sms_schedule_label($wRow);
+              $wStatus = (string) ($wRow['status'] ?? 'active');
+              $wBody = trim((string) ($wRow['message_body'] ?? ''));
+              $wDoc = (int) ($wRow['document_id'] ?? 0);
+              $wSnippet = $wBody !== '' ? $wBody : 'Uses SMS template when it sends';
+              $wDate = '';
+              $wTime = '';
+              if ($wRaw !== '' && preg_match('/^(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2})/', $wRaw, $wm)) {
+                  $wDate = $wm[1];
+                  $wTime = $wm[2];
+              }
+              $wStatusLabel = $wStatus === 'paused' ? 'Paused' : $wLabel;
+              ?>
+            <tr>
+              <td class="date-cell"><?= h($wWhen !== '' ? $wWhen : '-') ?></td>
+              <td><?= h($phoneDisplay !== '' ? $phoneDisplay : '-') ?></td>
+              <td class="sms-history-msg" title="<?= h($wSnippet) ?>"><?= h($wSnippet) ?></td>
+              <td><span class="pill<?= $wStatus === 'paused' ? ' warn' : '' ?>"><?= h($wStatusLabel) ?></span></td>
+              <td class="row-actions">
+                <button
+                  class="btn ghost sm"
+                  type="button"
+                  data-sms-sched-view
+                  data-when="<?= h($wWhen) ?>"
+                  data-to="<?= h($phoneDisplay) ?>"
+                  data-status="<?= h($wStatusLabel) ?>"
+                  data-body="<?= h($wSnippet) ?>"
+                ><?= icon('eye', 14) ?>View</button>
+                <?php if ($wDoc > 0): ?>
+                  <button
+                    class="btn ghost sm"
+                    type="button"
+                    data-sms-sched-edit
+                    data-doc="<?= $wDoc ?>"
+                    data-date="<?= h($wDate) ?>"
+                    data-time="<?= h($wTime) ?>"
+                    data-body="<?= h($wBody !== '' ? $wBody : $wSnippet) ?>"
+                  ><?= icon('pencil', 14) ?>Edit</button>
+                  <form method="post" class="sms-inline-form">
+                    <?= csrf_field() ?>
+                    <input type="hidden" name="party_id" value="<?= (int) $partyId ?>">
+                    <input type="hidden" name="document_id" value="<?= $wDoc ?>">
+                    <input type="hidden" name="kind" value="<?= h($kind) ?>">
+                    <button class="btn ghost sm" type="submit" name="action" value="cancel_sms_schedule">Cancel</button>
+                  </form>
+                <?php endif; ?>
+              </td>
+            </tr>
+          <?php endforeach; ?>
+        </tbody>
+      </table>
     </div>
   <?php endif; ?>
 </div>
@@ -1360,35 +1436,192 @@ layout_start('Send SMS', $user);
   <?php if (!$sendHistory): ?>
     <p class="hint" style="padding:0 22px 18px;margin:0">No sent or failed SMS for this client<?= $docId > 0 ? ' / invoice' : '' ?> yet.</p>
   <?php else: ?>
-    <div class="sms-history-list">
-      <?php foreach ($sendHistory as $hRow):
-          $hWhen = trim((string) ($hRow['created_at'] ?? ''));
-          $hWhenLabel = $hWhen !== '' && function_exists('format_when') ? format_when($hWhen) : ($hWhen !== '' ? $hWhen : '-');
-          $hStatus = (string) ($hRow['status'] ?? '');
-          $hKind = (string) ($hRow['kind'] ?? '');
-          $hKindLabel = $hKind === 'custom' ? 'Custom' : (company_sms_template_labels()[$hKind] ?? $hKind);
-          $hPhone = (string) ($hRow['phone'] ?? '');
-          if ($hPhone !== '' && function_exists('phone_format_international')) {
-              $hPhone = phone_format_international($hPhone);
-          }
-          $hBody = trim((string) ($hRow['body'] ?? ''));
-          $hErr = trim((string) ($hRow['error'] ?? ''));
-          $hPill = $hStatus === 'sent' ? 'ok' : ($hStatus === 'failed' ? 'bad' : '');
-          ?>
-        <article class="sms-history-row">
-          <div class="sms-history-main">
-            <strong><?= h($hWhenLabel) ?></strong>
-            <?php if ($hStatus !== ''): ?><span class="pill<?= $hPill !== '' ? ' ' . h($hPill) : '' ?>"><?= h($hStatus) ?></span><?php endif; ?>
-            <?php if ($hKindLabel !== ''): ?><span class="muted"><?= h($hKindLabel) ?></span><?php endif; ?>
-            <p class="sms-history-snippet"><?= h($hBody !== '' ? $hBody : '-') ?></p>
-            <p class="hint" style="margin:4px 0 0">To <?= h($hPhone !== '' ? $hPhone : '-') ?></p>
-            <?php if ($hStatus === 'failed' && $hErr !== ''): ?>
-              <p class="flash flash-err" style="margin:8px 0 0;padding:8px 10px"><?= h($hErr) ?></p>
-            <?php endif; ?>
-          </div>
-        </article>
-      <?php endforeach; ?>
+    <div class="table-scroll sms-history-table-wrap">
+      <table class="grid sms-history-table">
+        <thead>
+          <tr>
+            <th>When</th>
+            <th>To</th>
+            <th>Message</th>
+            <th>Status</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          <?php foreach ($sendHistory as $hRow):
+              $hWhen = trim((string) ($hRow['created_at'] ?? ''));
+              $hWhenLabel = $hWhen !== '' && function_exists('format_when') ? format_when($hWhen) : ($hWhen !== '' ? $hWhen : '-');
+              $hStatus = (string) ($hRow['status'] ?? '');
+              $hKind = (string) ($hRow['kind'] ?? '');
+              $hKindLabel = $hKind === 'custom' ? 'Custom' : (company_sms_template_labels()[$hKind] ?? $hKind);
+              $hPhone = (string) ($hRow['phone'] ?? '');
+              if ($hPhone !== '' && function_exists('phone_format_international')) {
+                  $hPhone = phone_format_international($hPhone);
+              }
+              $hBody = trim((string) ($hRow['body'] ?? ''));
+              $hErr = trim((string) ($hRow['error'] ?? ''));
+              $hPill = $hStatus === 'sent' ? 'ok' : ($hStatus === 'failed' ? 'bad' : '');
+              ?>
+            <tr>
+              <td class="date-cell"><?= h($hWhenLabel) ?></td>
+              <td><?= h($hPhone !== '' ? $hPhone : '-') ?></td>
+              <td class="sms-history-msg" title="<?= h($hBody) ?>"><?= h($hBody !== '' ? $hBody : '-') ?></td>
+              <td>
+                <?php if ($hStatus !== ''): ?>
+                  <span class="pill<?= $hPill !== '' ? ' ' . h($hPill) : '' ?>"><?= h($hStatus) ?></span>
+                <?php else: ?>-<?php endif; ?>
+              </td>
+              <td class="row-actions">
+                <button
+                  class="btn ghost sm"
+                  type="button"
+                  data-sms-hist-view
+                  data-when="<?= h($hWhenLabel) ?>"
+                  data-to="<?= h($hPhone) ?>"
+                  data-status="<?= h($hStatus) ?>"
+                  data-kind="<?= h($hKindLabel) ?>"
+                  data-body="<?= h($hBody) ?>"
+                  data-error="<?= h($hErr) ?>"
+                ><?= icon('eye', 14) ?>View</button>
+              </td>
+            </tr>
+          <?php endforeach; ?>
+        </tbody>
+      </table>
     </div>
   <?php endif; ?>
 </div>
+
+<div class="sms-log-modal" id="sms-detail-modal" hidden>
+  <div class="sms-log-modal-card" role="dialog" aria-modal="true" aria-labelledby="sms-detail-title">
+    <h3 id="sms-detail-title">SMS details</h3>
+    <p class="sms-log-modal-meta" id="sms-detail-meta"></p>
+    <pre class="sms-log-modal-body" id="sms-detail-body"></pre>
+    <p class="flash flash-err" id="sms-detail-error" hidden style="margin:12px 0 0"></p>
+    <div class="sms-log-modal-actions">
+      <button class="btn" type="button" data-sms-detail-close>Close</button>
+    </div>
+  </div>
+</div>
+
+<div class="sms-log-modal" id="sms-edit-modal" hidden>
+  <div class="sms-log-modal-card" role="dialog" aria-modal="true" aria-labelledby="sms-edit-title">
+    <h3 id="sms-edit-title">Edit scheduled SMS</h3>
+    <form method="post" id="sms-edit-form">
+      <?= csrf_field() ?>
+      <input type="hidden" name="action" value="edit_sms_schedule">
+      <input type="hidden" name="party_id" value="<?= (int) $partyId ?>">
+      <input type="hidden" name="kind" value="<?= h($kind) ?>">
+      <input type="hidden" name="document_id" id="sms-edit-doc" value="">
+      <label for="sms-edit-message">Message</label>
+      <textarea id="sms-edit-message" name="edit_message" rows="4" maxlength="<?= (int) SMS_MAX_LEN ?>" required></textarea>
+      <p class="sms-compose-meta"><span><span id="sms-edit-count">0</span> / <?= (int) SMS_MAX_LEN ?></span></p>
+      <div class="sms-schedule-row" style="margin-top:12px">
+        <div>
+          <label for="sms-edit-date">Date</label>
+          <input id="sms-edit-date" name="edit_later_date" type="date" required>
+        </div>
+        <div>
+          <label for="sms-edit-time">Time</label>
+          <input id="sms-edit-time" name="edit_later_time" type="time" required>
+        </div>
+      </div>
+      <p class="hint">Uses your desk time. The SMS becomes due at this time, then sends on the next hourly check (or sooner if the desk is opened after that).</p>
+      <div class="sms-log-modal-actions" style="margin-top:14px">
+        <button class="btn" type="submit"><?= icon('check', 16) ?>Save</button>
+        <button class="btn ghost" type="button" data-sms-edit-close>Close</button>
+      </div>
+    </form>
+  </div>
+</div>
+<script>
+(function () {
+  var max = <?= (int) SMS_MAX_LEN ?>;
+  var detail = document.getElementById('sms-detail-modal');
+  var detailMeta = document.getElementById('sms-detail-meta');
+  var detailBody = document.getElementById('sms-detail-body');
+  var detailErr = document.getElementById('sms-detail-error');
+  var editModal = document.getElementById('sms-edit-modal');
+  var editMsg = document.getElementById('sms-edit-message');
+  var editCount = document.getElementById('sms-edit-count');
+  var editDoc = document.getElementById('sms-edit-doc');
+  var editDate = document.getElementById('sms-edit-date');
+  var editTime = document.getElementById('sms-edit-time');
+  function closeDetail() {
+    if (!detail) return;
+    detail.hidden = true;
+    document.body.classList.remove('sms-log-modal-open');
+  }
+  function closeEdit() {
+    if (!editModal) return;
+    editModal.hidden = true;
+    document.body.classList.remove('sms-log-modal-open');
+  }
+  function openDetail(btn) {
+    if (!detail || !detailMeta || !detailBody || !btn) return;
+    var bits = [];
+    if (btn.getAttribute('data-when')) bits.push(btn.getAttribute('data-when'));
+    if (btn.getAttribute('data-kind')) bits.push(btn.getAttribute('data-kind'));
+    if (btn.getAttribute('data-to')) bits.push('To ' + btn.getAttribute('data-to'));
+    if (btn.getAttribute('data-status')) bits.push(btn.getAttribute('data-status'));
+    detailMeta.textContent = bits.join(' · ');
+    detailBody.textContent = btn.getAttribute('data-body') || '';
+    var err = btn.getAttribute('data-error') || '';
+    if (detailErr) {
+      if (err) {
+        detailErr.hidden = false;
+        detailErr.textContent = err;
+      } else {
+        detailErr.hidden = true;
+        detailErr.textContent = '';
+      }
+    }
+    detail.hidden = false;
+    document.body.classList.add('sms-log-modal-open');
+  }
+  function tickEdit() {
+    if (!editMsg || !editCount) return;
+    var n = (editMsg.value || '').length;
+    editCount.textContent = String(n);
+    editCount.style.color = n > max ? '#b42318' : '';
+  }
+  if (editMsg) editMsg.addEventListener('input', tickEdit);
+  document.addEventListener('click', function (e) {
+    var t = e.target;
+    if (!t || !t.closest) return;
+    var view = t.closest('[data-sms-sched-view], [data-sms-hist-view]');
+    if (view) {
+      e.preventDefault();
+      openDetail(view);
+      return;
+    }
+    var editBtn = t.closest('[data-sms-sched-edit]');
+    if (editBtn && editModal) {
+      e.preventDefault();
+      if (editDoc) editDoc.value = editBtn.getAttribute('data-doc') || '';
+      if (editMsg) editMsg.value = editBtn.getAttribute('data-body') || '';
+      if (editDate) editDate.value = editBtn.getAttribute('data-date') || '';
+      if (editTime) editTime.value = editBtn.getAttribute('data-time') || '';
+      tickEdit();
+      editModal.hidden = false;
+      document.body.classList.add('sms-log-modal-open');
+      return;
+    }
+    if (t.closest('[data-sms-detail-close]') || t === detail) {
+      e.preventDefault();
+      closeDetail();
+      return;
+    }
+    if (t.closest('[data-sms-edit-close]') || t === editModal) {
+      e.preventDefault();
+      closeEdit();
+    }
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Escape') return;
+    closeDetail();
+    closeEdit();
+  });
+})();
+</script>
 <?php layout_end(); ?>

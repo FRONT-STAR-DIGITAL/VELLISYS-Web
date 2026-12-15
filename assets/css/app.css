@@ -8565,47 +8565,113 @@ body.has-upload-progress .app-tabbar {
   }
 }
 
-.sms-history-list {
-  display: grid;
-  gap: 10px;
-  padding: 0 16px 18px;
+.sms-history-table-wrap {
+  padding: 0 0 12px;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  max-width: 100%;
 }
-.sms-history-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px 14px;
-  align-items: flex-start;
-  justify-content: space-between;
-  padding: 12px 14px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: #fff;
+table.grid.sms-history-table {
+  width: max-content;
+  min-width: 100%;
 }
-.sms-history-main {
-  min-width: 0;
-  flex: 1 1 220px;
+table.grid td.sms-history-msg {
+  max-width: 16rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.sms-history-main strong {
-  display: inline-block;
-  margin-right: 8px;
+table.grid.sms-history-table td.row-actions {
+  white-space: nowrap;
 }
-.sms-history-snippet {
-  margin: 8px 0 0;
-  font-size: 13.5px;
-  line-height: 1.45;
-  overflow-wrap: anywhere;
-  word-break: break-word;
-  color: var(--ink, #08143a);
-}
-.sms-history-actions {
-  flex: 0 0 auto;
+.sms-inline-form {
+  display: inline;
   margin: 0;
 }
+.sms-stats-chart {
+  display: grid;
+  gap: 8px;
+  padding: 0 22px 18px;
+}
+.sms-stats-bar-row {
+  display: grid;
+  grid-template-columns: 6.5rem minmax(0, 1fr) 4.5rem;
+  gap: 10px;
+  align-items: center;
+  font-size: 13px;
+}
+.sms-stats-bar-track {
+  height: 12px;
+  border-radius: 999px;
+  background: #eef2ff;
+  overflow: hidden;
+  display: flex;
+}
+.sms-stats-bar-sent {
+  background: #1e4eff;
+  height: 100%;
+}
+.sms-stats-bar-failed {
+  background: #b42318;
+  height: 100%;
+}
+.sms-log-modal[hidden] { display: none !important; }
+.sms-log-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: grid;
+  place-items: center;
+  padding: 18px 14px;
+  background: rgba(8, 20, 58, .45);
+  box-sizing: border-box;
+}
+.sms-log-modal-card {
+  width: min(520px, 100%);
+  max-height: min(86vh, 640px);
+  overflow: auto;
+  -webkit-overflow-scrolling: touch;
+  background: #fff;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  box-shadow: 0 18px 48px rgba(8, 20, 58, .22);
+  padding: 18px 18px 16px;
+  box-sizing: border-box;
+}
+.sms-log-modal-card h3 {
+  margin: 0 0 6px;
+  font-size: 18px;
+  line-height: 1.25;
+}
+.sms-log-modal-meta {
+  margin: 0 0 12px;
+  font-size: 12.5px;
+  color: var(--muted);
+  line-height: 1.45;
+}
+.sms-log-modal-body {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  font-size: 14.5px;
+  line-height: 1.45;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: #f5f7fc;
+  border: 1px solid var(--line);
+}
+.sms-log-modal-actions {
+  margin-top: 14px;
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+body.sms-log-modal-open { overflow: hidden; }
 @media (max-width: 640px) {
-  .sms-history-list { padding: 0 12px 16px; }
-  .sms-history-row { padding: 12px; }
-  .sms-history-actions { width: 100%; }
-  .sms-history-actions .btn { width: 100%; justify-content: center; min-height: 40px; }
+  table.grid td.sms-history-msg { max-width: 10rem; }
+  .sms-stats-bar-row { grid-template-columns: 5.2rem minmax(0, 1fr) 3.6rem; gap: 6px; font-size: 12px; }
 }
 
 /*

@@ -142,12 +142,15 @@ layout_admin_start('SMS', $user);
       Balance uses the Comms <code>Balance</code> API (local wallet). Prefer Dokploy env for the API password.
     </p>
   </div>
-  <?php if ($hasCreds): ?>
-  <form method="post">
-    <?= csrf_field() ?>
-    <button class="btn ghost" name="action" value="refresh_balance"><?= icon('clock', 16) ?>Refresh balance</button>
-  </form>
-  <?php endif; ?>
+  <div class="actions page-actions">
+    <a class="btn" href="<?= h(url('admin_sms_stats.php')) ?>"><?= icon('reports', 16) ?>SMS analytics</a>
+    <?php if ($hasCreds): ?>
+    <form method="post" style="display:inline">
+      <?= csrf_field() ?>
+      <button class="btn ghost" name="action" value="refresh_balance"><?= icon('clock', 16) ?>Refresh balance</button>
+    </form>
+    <?php endif; ?>
+  </div>
 </div>
 
 <?php if ($error !== ''): ?>
@@ -284,6 +287,7 @@ layout_admin_start('SMS', $user);
           <th>Company</th>
           <th>Status</th>
           <th>Message</th>
+          <th>Actions</th>
         </tr>
       </thead>
       <tbody>
@@ -297,17 +301,33 @@ layout_admin_start('SMS', $user);
             }
             $status = (string) ($row['status'] ?? '');
             $err = trim((string) ($row['error'] ?? ''));
+            $body = (string) ($row['body'] ?? '');
+            $phone = (string) ($row['phone'] ?? '');
             ?>
           <tr>
             <td><?= h($whenLabel) ?></td>
             <td><?= h(sms_kind_label($kind)) ?></td>
-            <td><?= h((string) ($row['phone'] ?? '')) ?></td>
+            <td><?= h($phone) ?></td>
             <td><?= $coName !== '' ? h($coName) : '-' ?></td>
             <td>
               <span class="pill<?= $status === 'failed' ? ' bad' : ($status === 'sent' ? '' : ' warn') ?>"><?= h($status !== '' ? $status : '-') ?></span>
-              <?php if ($err !== ''): ?><div class="hint"><?= h($err) ?></div><?php endif; ?>
             </td>
-            <td><?= h((string) ($row['body'] ?? '')) ?></td>
+            <td class="sms-history-msg" title="<?= h($body) ?>"><?= h($body) ?></td>
+            <td class="row-actions">
+              <button
+                class="btn ghost sm"
+                type="button"
+                data-admin-sms-view
+                data-when="<?= h($whenLabel) ?>"
+                data-kind="<?= h(sms_kind_label($kind)) ?>"
+                data-to="<?= h($phone) ?>"
+                data-company="<?= h($coName !== '' ? $coName : '-') ?>"
+                data-status="<?= h($status !== '' ? $status : '-') ?>"
+                data-credits="-"
+                data-body="<?= h($body) ?>"
+                data-error="<?= h($err) ?>"
+              ><?= icon('eye', 14) ?>View</button>
+            </td>
           </tr>
         <?php endforeach; ?>
       </tbody>
@@ -315,4 +335,64 @@ layout_admin_start('SMS', $user);
   </div>
   <?php endif; ?>
 </div>
+
+<div class="sms-log-modal" id="admin-sms-modal" hidden>
+  <div class="sms-log-modal-card" role="dialog" aria-modal="true" aria-labelledby="admin-sms-modal-title">
+    <h3 id="admin-sms-modal-title">SMS details</h3>
+    <p class="sms-log-modal-meta" id="admin-sms-modal-meta"></p>
+    <pre class="sms-log-modal-body" id="admin-sms-modal-body"></pre>
+    <p class="hint" id="admin-sms-modal-provider" style="margin:12px 0 0"></p>
+    <div class="sms-log-modal-actions">
+      <button class="btn" type="button" data-admin-sms-close>Close</button>
+    </div>
+  </div>
+</div>
+<script>
+(function () {
+  var modal = document.getElementById('admin-sms-modal');
+  var meta = document.getElementById('admin-sms-modal-meta');
+  var body = document.getElementById('admin-sms-modal-body');
+  var provider = document.getElementById('admin-sms-modal-provider');
+  function close() {
+    if (!modal) return;
+    modal.hidden = true;
+    document.body.classList.remove('sms-log-modal-open');
+  }
+  document.addEventListener('click', function (e) {
+    var t = e.target;
+    if (!t || !t.closest) return;
+    var open = t.closest('[data-admin-sms-view]');
+    if (open) {
+      e.preventDefault();
+      var bits = [];
+      if (open.getAttribute('data-when')) bits.push(open.getAttribute('data-when'));
+      if (open.getAttribute('data-kind')) bits.push(open.getAttribute('data-kind'));
+      if (open.getAttribute('data-company')) bits.push('Company ' + open.getAttribute('data-company'));
+      if (open.getAttribute('data-to')) bits.push('To ' + open.getAttribute('data-to'));
+      if (open.getAttribute('data-status')) bits.push(open.getAttribute('data-status'));
+      bits.push('Credits ' + (open.getAttribute('data-credits') || '-'));
+      if (meta) meta.textContent = bits.join(' · ');
+      if (body) body.textContent = open.getAttribute('data-body') || '';
+      var err = open.getAttribute('data-error') || '';
+      if (provider) {
+        provider.textContent = err
+          ? ('Provider response: ' + err)
+          : 'No provider response was stored. API passwords are never shown here.';
+      }
+      if (modal) {
+        modal.hidden = false;
+        document.body.classList.add('sms-log-modal-open');
+      }
+      return;
+    }
+    if (t.closest('[data-admin-sms-close]') || t === modal) {
+      e.preventDefault();
+      close();
+    }
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') close();
+  });
+})();
+</script>
 <?php layout_end(); ?>

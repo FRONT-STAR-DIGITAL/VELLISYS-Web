@@ -37,7 +37,8 @@ $check(str_contains($formSrc, 'id="sms-waiting"'), 'Waiting table on Send SMS');
 $check(str_contains($formSrc, 'id="sms-sent"'), 'Sent / Failed table on Send SMS');
 $check(str_contains($formSrc, 'Sent / Failed'), 'Sent / Failed heading');
 $check(str_contains($formSrc, 'cancel_sms_schedule'), 'cancel still wired');
-$check(str_contains($cssSrc, '.sms-history-row'), 'history row styles');
+$check(str_contains($formSrc, 'sms-history-table'), 'Waiting/Sent real tables');
+$check(str_contains($cssSrc, '.sms-history-table-wrap'), 'history table wrap styles');
 $check(!str_contains($formSrc, '—') && !str_contains($formSrc, '–'), 'Send SMS page has no em/en dashes');
 
 require_once $root . '/includes/sms_schedule.php';

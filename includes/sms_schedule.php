@@ -877,6 +877,77 @@ function company_sms_schedule_paused_notice(int $companyId): string
 }
 
 /**
+ * Update a waiting schedule's message and send-at (server-validated).
+ *
+ * @return array{ok:bool,error?:string,schedule?:array}
+ */
+function company_sms_schedule_update_waiting(
+    array $company,
+    int $documentId,
+    string $messageBody,
+    DateTimeImmutable $sendAt
+): array {
+    $cid = (int) ($company['id'] ?? 0);
+    if ($cid < 1 || $documentId < 1) {
+        return ['ok' => false, 'error' => 'Schedule is missing.'];
+    }
+    company_sms_schedule_ensure_message_body_column();
+    $row = company_sms_schedule_for_document($cid, $documentId);
+    if (!$row || !in_array((string) ($row['status'] ?? ''), ['active', 'paused'], true)) {
+        return ['ok' => false, 'error' => 'That scheduled SMS is not waiting anymore.'];
+    }
+    $brand = function_exists('company_sms_brand_name')
+        ? company_sms_brand_name($company)
+        : trim((string) ($company['name'] ?? 'Desk'));
+    $prepared = function_exists('company_sms_prepare_party_message')
+        ? company_sms_prepare_party_message($messageBody, $brand)
+        : ['ok' => true, 'body' => trim($messageBody)];
+    if (empty($prepared['ok'])) {
+        return ['ok' => false, 'error' => (string) ($prepared['error'] ?? 'Message is not valid.')];
+    }
+    $body = (string) ($prepared['body'] ?? '');
+    $now = company_sms_schedule_desk_now($company);
+    if ($sendAt->getTimezone()->getName() !== $now->getTimezone()->getName()) {
+        $sendAt = $sendAt->setTimezone($now->getTimezone());
+    }
+    if ($sendAt <= $now) {
+        return ['ok' => false, 'error' => 'Send time must be in the future.'];
+    }
+    $stamp = $now->format('Y-m-d H:i:s');
+    $nextStr = $sendAt->format('Y-m-d H:i:s');
+    $id = (int) ($row['id'] ?? 0);
+    try {
+        $hasMessage = function_exists('db_has_column')
+            ? db_has_column(db(), 'company_sms_schedules', 'message_body', true)
+            : true;
+        if ($hasMessage) {
+            db_exec(
+                "UPDATE company_sms_schedules
+                 SET next_run_at=?, message_body=?, status='active', pause_reason='', last_claim_key='', updated_at=?
+                 WHERE id=? AND company_id=?",
+                'sssii',
+                [$nextStr, $body, $stamp, $id, $cid]
+            );
+        } else {
+            db_exec(
+                "UPDATE company_sms_schedules
+                 SET next_run_at=?, status='active', pause_reason='', last_claim_key='', updated_at=?
+                 WHERE id=? AND company_id=?",
+                'ssii',
+                [$nextStr, $stamp, $id, $cid]
+            );
+        }
+        $fresh = company_sms_schedule_by_id($id);
+        if (!$fresh) {
+            return ['ok' => false, 'error' => 'Could not update the scheduled SMS.'];
+        }
+        return ['ok' => true, 'schedule' => $fresh];
+    } catch (Throwable $e) {
+        return ['ok' => false, 'error' => company_sms_schedule_plain_error($e)];
+    }
+}
+
+/**
  * Waiting schedules for this Send SMS context (open invoice preferred, else party).
  *
  * @return list<array>
