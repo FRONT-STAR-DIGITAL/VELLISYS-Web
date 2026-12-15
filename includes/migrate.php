@@ -56,7 +56,7 @@ function db_has_column(mysqli $db, string $table, string $column, bool $refresh 
 /** Bump when folio_ensure_* / migrate paths change so one request re-runs schema ensures after deploy. */
 function folio_schema_stamp(): string
 {
-    return '95';
+    return '96';
 }
 
 /** Wholesale price list: stock.wholesale_price + parties.price_list (module-gated). */
@@ -243,6 +243,11 @@ function folio_ensure_company_sms_schedules(mysqli $db): void
       KEY company_sms_schedules_run (status, next_run_at),
       KEY company_sms_schedules_company (company_id)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    // Optional one-shot body for Send later / first auto fire (then cleared).
+    if (!db_has_column($db, 'company_sms_schedules', 'message_body')) {
+        @$db->query("ALTER TABLE company_sms_schedules ADD COLUMN message_body VARCHAR(200) NOT NULL DEFAULT '' AFTER pause_reason");
+        db_has_column($db, 'company_sms_schedules', 'message_body', true);
+    }
 }
 
 /** Per-company editable client SMS templates (balance / overdue / payment / received). */

@@ -977,8 +977,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $wantRepeat = !empty($_POST['sms_repeat']);
     $repeatCadence = (string) ($_POST['sms_cadence'] ?? 'every_7');
     $repeatMax = (int) ($_POST['sms_max'] ?? COMPANY_SMS_SCHEDULE_DEFAULT_MAX);
+    $typedMessage = trim((string) ($_POST['message'] ?? ''));
+    $brandName = (string) ($brand['name'] ?? $company['name'] ?? 'Desk');
+    if ($typedMessage !== '' && function_exists('company_sms_prepare_party_message')) {
+        $prepared = company_sms_prepare_party_message($typedMessage, $brandName);
+        if (empty($prepared['ok'])) {
+            flash((string) ($prepared['error'] ?? 'Message is not valid.'), 'err');
+            redirect(company_sms_href($partyId, $docId > 0 ? $docId : null, $kind));
+        }
+        $typedMessage = (string) ($prepared['body'] ?? $typedMessage);
+    }
 
     if ($postAction === 'schedule_later' && $canSchedule) {
+        if ($typedMessage === '') {
+            flash('Write a message before scheduling.', 'err');
+            redirect(company_sms_href($partyId, $docId, $kind));
+        }
         $parsed = company_sms_schedule_parse_send_at(
             (string) ($_POST['sms_later_date'] ?? ''),
             (string) ($_POST['sms_later_time'] ?? ''),
@@ -996,14 +1010,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $cadence,
             $maxSends,
             $uid,
-            $parsed['at']
+            $parsed['at'],
+            $typedMessage
         );
         if (!empty($sched['ok'])) {
             $when = company_sms_schedule_format_when((string) ($sched['schedule']['next_run_at'] ?? ''));
             $msg = 'SMS scheduled' . ($when !== '' ? (' for ' . $when) : '') . '.';
-            $msg .= ' It will go out around that time using 1 credit.';
+            $msg .= ' That first send uses the message you typed (1 credit).';
             if ($wantRepeat) {
-                $msg .= ' Then we will keep reminding until it is paid or the max is reached.';
+                $msg .= ' Later repeats use your SMS template until it is paid or the max is reached.';
             }
             flash($msg);
             redirect('document_view.php?id=' . $docId);
@@ -1012,6 +1027,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         redirect(company_sms_href($partyId, $docId, $kind));
     }
 
+    if ($typedMessage === '') {
+        flash('Write a message before sending.', 'err');
+        redirect(company_sms_href($partyId, $docId > 0 ? $docId : null, $kind));
+    }
     $sent = company_sms_send_manual(
         $fresh,
         $party,
@@ -1019,7 +1038,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $amountLabel,
         $docId,
         $uid,
-        $amountRef
+        $amountRef,
+        '',
+        $typedMessage
     );
     if (!empty($sent['ok'])) {
         $left = (int) ($sent['credits'] ?? 0);
@@ -1030,10 +1051,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $doc,
                 $repeatCadence,
                 $repeatMax,
-                $uid
+                $uid,
+                null,
+                '' // repeats use the template for each debtor
             );
             if (!empty($sched['ok'])) {
-                $msg .= ' Auto reminder scheduled.';
+                $msg .= ' Auto reminders will use your SMS template.';
             }
         }
         flash($msg);
@@ -1097,7 +1120,7 @@ layout_start('Send SMS', $user);
       <?php endif; ?>
     </p>
     <label for="kind">Template</label>
-    <select id="kind" name="kind" required onchange="location.href=this.options[this.selectedIndex].dataset.href">
+    <select id="kind" name="kind" required data-sms-kind data-current-kind="<?= h($kind) ?>">
       <?php foreach ($labels as $key => $label):
           $href = company_sms_href($partyId, $docId > 0 ? $docId : null, $key);
           ?>
@@ -1110,9 +1133,26 @@ layout_start('Send SMS', $user);
         - change the wording for your desk (placeholders and Reset to default on the SMS hub).
       </p>
     <?php endif; ?>
-    <label for="preview" style="margin-top:12px">Message preview</label>
-    <textarea id="preview" rows="4" readonly><?= h($preview) ?></textarea>
-    <p class="hint"><?= function_exists('mb_strlen') ? mb_strlen($preview) : strlen($preview) ?> / <?= (int) SMS_MAX_LEN ?> characters · 1 credit if sent · includes business name</p>
+    <label for="sms-message" style="margin-top:12px">Message</label>
+    <textarea
+      id="sms-message"
+      name="message"
+      rows="4"
+      maxlength="<?= (int) SMS_MAX_LEN ?>"
+      required
+      data-sms-message
+      data-template-text="<?= h($preview) ?>"
+    ><?= h($preview) ?></textarea>
+    <p class="sms-compose-meta" style="margin-top:8px">
+      <span><span id="sms-message-count"><?= function_exists('mb_strlen') ? mb_strlen($preview) : strlen($preview) ?></span> / <?= (int) SMS_MAX_LEN ?> characters</span>
+      <span class="sms-compose-credits">1 credit if sent · includes business name</span>
+    </p>
+    <p class="hint" style="margin:8px 0 0">
+      Edit the text before you send. Changing the template reloads this box from that template.
+      <?php if ($canSchedule): ?>
+        Send later uses this text for the first send. Repeat reminders later use your SMS template (names and amounts change per debtor).
+      <?php endif; ?>
+    </p>
     <?php if ($canSchedule): ?>
       <?php
         $schedActive = $existingSchedule && in_array((string) ($existingSchedule['status'] ?? ''), ['active', 'paused'], true);
@@ -1163,7 +1203,7 @@ layout_start('Send SMS', $user);
               <input id="sms_later_time" name="sms_later_time" type="time" value="<?= h($defaultLater->format('H:i')) ?>">
             </div>
           </div>
-          <p class="hint">To send later: choose the date and time (your desk time, <?= h($tzAbbr) ?>), then press <strong>Send later</strong>. Your SMS will go out around that time using 1 credit.</p>
+          <p class="hint">To send later: choose the date and time (your desk time, <?= h($tzAbbr) ?>), then press <strong>Send later</strong>. The message above goes out around that time using 1 credit.</p>
         </div>
         <label class="sms-check" for="sms-repeat">
           <input type="checkbox" name="sms_repeat" value="1" id="sms-repeat" <?= $repeatChecked ? 'checked' : '' ?>>
@@ -1184,7 +1224,7 @@ layout_start('Send SMS', $user);
               <input id="sms_max" name="sms_max" type="number" min="1" max="12" value="<?= (int) $defaultMax ?>">
             </div>
           </div>
-          <p class="hint">We will send up to this many reminders until it is paid. Use <strong>Send SMS</strong> to send now and start repeating, or tick Send later and press <strong>Send later</strong> to start at your chosen time.</p>
+          <p class="hint">We will send up to this many reminders until it is paid. The first send uses the message above; later repeats use your SMS template so each debtor gets the right name and amount.</p>
         </div>
       </div>
     <?php endif; ?>
@@ -1206,9 +1246,44 @@ layout_start('Send SMS', $user);
     </div>
   </div>
 </form>
-<?php if ($canSchedule): ?>
 <script>
 (function () {
+  var max = <?= (int) SMS_MAX_LEN ?>;
+  var area = document.querySelector('[data-sms-message]');
+  var count = document.getElementById('sms-message-count');
+  var kindSel = document.querySelector('[data-sms-kind]');
+  function tick() {
+    if (!area || !count) return;
+    var n = (area.value || '').length;
+    count.textContent = String(n);
+    count.style.color = n > max ? '#b42318' : '';
+  }
+  if (area) {
+    area.addEventListener('input', tick);
+    tick();
+  }
+  if (kindSel && area) {
+    kindSel.addEventListener('change', function () {
+      var opt = kindSel.options[kindSel.selectedIndex];
+      var href = opt ? opt.getAttribute('data-href') : '';
+      var baseline = area.getAttribute('data-template-text') || '';
+      var dirty = (area.value || '') !== baseline;
+      if (dirty && !window.confirm('Change template? Your edits will be replaced with the new template text.')) {
+        var current = kindSel.getAttribute('data-current-kind') || '';
+        for (var i = 0; i < kindSel.options.length; i++) {
+          if (kindSel.options[i].value === current) {
+            kindSel.selectedIndex = i;
+            break;
+          }
+        }
+        return;
+      }
+      if (href) {
+        window.location.href = href;
+      }
+    });
+  }
+
   var later = document.getElementById('sms-later');
   var laterOpts = document.getElementById('sms-later-opts');
   var repeat = document.getElementById('sms-repeat');
@@ -1231,6 +1306,5 @@ layout_start('Send SMS', $user);
   sync();
 })();
 </script>
-<?php endif; ?>
 <?php endif; ?>
 <?php layout_end(); ?>

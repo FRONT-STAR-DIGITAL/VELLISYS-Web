@@ -28,7 +28,7 @@ $cssSrc = (string) file_get_contents($root . '/assets/css/app.css');
 $formSrc = (string) file_get_contents($root . '/company_sms.php');
 
 $check(str_contains($migrateSrc, 'company_sms_schedules'), 'migrate creates company_sms_schedules');
-$check(preg_match("/folio_schema_stamp\\(\\): string\\s*\\{\\s*return '95';/", $migrateSrc) === 1, 'schema stamp 95');
+$check(preg_match("/folio_schema_stamp\\(\\): string\\s*\\{\\s*return '96';/", $migrateSrc) === 1, 'schema stamp 96');
 $check(str_contains($cronSrc, 'company_sms_schedule_run'), 'cron_sms runs debtor schedules');
 $check(str_contains($smsSrc, "'auto_reminder' => 'Auto reminder'"), 'Sent log labels Auto reminder');
 $check(

@@ -1693,8 +1693,41 @@ function company_sms_credit_pack(int $companyId, int $qty, string $note = ''): a
 }
 
 /**
+ * Normalize a typed/party SMS: collapse spaces, keep or add business-name prefix, enforce 160.
+ *
+ * @return array{ok:bool,error?:string,body?:string}
+ */
+function company_sms_prepare_party_message(string $message, string $brand): array
+{
+    $message = trim(preg_replace('/\s+/', ' ', $message) ?? $message);
+    if ($message === '') {
+        return ['ok' => false, 'error' => 'Write a message before sending.'];
+    }
+    $brand = trim($brand);
+    if ($brand === '') {
+        $brand = 'Desk';
+    }
+    $prefix = $brand . ': ';
+    $startsWithBrand = function_exists('mb_stripos')
+        ? (mb_stripos($message, $brand) === 0)
+        : (stripos($message, $brand) === 0);
+    if (!$startsWithBrand) {
+        $message = $prefix . $message;
+    }
+    $len = function_exists('mb_strlen') ? mb_strlen($message) : strlen($message);
+    if ($len > SMS_MAX_LEN) {
+        return [
+            'ok' => false,
+            'error' => 'Message must be ' . SMS_MAX_LEN . ' characters or fewer (including the business name).',
+        ];
+    }
+    return ['ok' => true, 'body' => $message];
+}
+
+/**
  * Manual company SMS to a client. Uses party phone only (no separate phone input).
  * Deducts 1 credit before EgoSMS; refunds if the gateway fails.
+ * Pass $customBody to send the typed message exactly (after brand/length checks).
  *
  * @return array{ok:bool,error?:string,credits?:int,phone?:string,body?:string}
  */
@@ -1706,7 +1739,8 @@ function company_sms_send_manual(
     int $documentId = 0,
     int $userId = 0,
     string $ref = '',
-    string $logKind = ''
+    string $logKind = '',
+    string $customBody = ''
 ): array {
     $companyId = (int) ($company['id'] ?? 0);
     $partyId = (int) ($party['id'] ?? 0);
@@ -1743,22 +1777,38 @@ function company_sms_send_manual(
     if ($brand === '') {
         $brand = trim((string) ($company['name'] ?? 'Desk'));
     }
-    $date = '';
-    if ($documentId > 0 && function_exists('load_document')) {
-        $docForDate = load_document($documentId);
-        $due = trim((string) ($docForDate['due_date'] ?? ''));
-        if ($due !== '' && preg_match('/^\d{4}-\d{2}-\d{2}/', $due)) {
-            $ts = strtotime($due);
-            $date = $ts ? date('d M Y', $ts) : $due;
-        }
+    if (function_exists('company_sms_brand_name') && $brand === '') {
+        $brand = company_sms_brand_name($company);
     }
-    $body = company_sms_render($kind, [
-        'brand' => $brand,
-        'name' => (string) ($party['name'] ?? 'client'),
-        'amount' => $amountLabel,
-        'ref' => $ref,
-        'date' => $date,
-    ], $companyId);
+    $customBody = trim($customBody);
+    if ($customBody !== '') {
+        $prepared = company_sms_prepare_party_message($customBody, $brand);
+        if (empty($prepared['ok'])) {
+            return [
+                'ok' => false,
+                'error' => (string) ($prepared['error'] ?? 'Message is not valid.'),
+                'credits' => $credits,
+            ];
+        }
+        $body = (string) ($prepared['body'] ?? '');
+    } else {
+        $date = '';
+        if ($documentId > 0 && function_exists('load_document')) {
+            $docForDate = load_document($documentId);
+            $due = trim((string) ($docForDate['due_date'] ?? ''));
+            if ($due !== '' && preg_match('/^\d{4}-\d{2}-\d{2}/', $due)) {
+                $ts = strtotime($due);
+                $date = $ts ? date('d M Y', $ts) : $due;
+            }
+        }
+        $body = company_sms_render($kind, [
+            'brand' => $brand,
+            'name' => (string) ($party['name'] ?? 'client'),
+            'amount' => $amountLabel,
+            'ref' => $ref,
+            'date' => $date,
+        ], $companyId);
+    }
 
     if (!company_sms_spend_credit($companyId)) {
         return [
@@ -1909,26 +1959,16 @@ function company_sms_send_custom(
     if ($phone === '' || sms_normalize_number($phone) === '' || strlen(sms_normalize_number($phone)) < 9) {
         return ['ok' => false, 'error' => 'Enter a valid phone number.'];
     }
-    $message = trim(preg_replace('/\s+/', ' ', $message) ?? $message);
-    if ($message === '') {
-        return ['ok' => false, 'error' => 'Write a message.'];
-    }
     $brand = company_sms_brand_name($company);
-    $prefix = $brand . ': ';
-    // Keep the business name visible unless the message already starts with it.
-    $startsWithBrand = function_exists('mb_stripos')
-        ? (mb_stripos($message, $brand) === 0)
-        : (stripos($message, $brand) === 0);
-    if (!$startsWithBrand) {
-        $message = $prefix . $message;
-    }
-    $len = function_exists('mb_strlen') ? mb_strlen($message) : strlen($message);
-    if ($len > SMS_MAX_LEN) {
+    $prepared = company_sms_prepare_party_message($message, $brand);
+    if (empty($prepared['ok'])) {
         return [
             'ok' => false,
-            'error' => 'Message must be ' . SMS_MAX_LEN . ' characters or fewer (including the business name).',
+            'error' => (string) ($prepared['error'] ?? 'Write a message.'),
+            'credits' => $credits,
         ];
     }
+    $message = (string) ($prepared['body'] ?? '');
 
     if (!company_sms_spend_credit($companyId)) {
         return [

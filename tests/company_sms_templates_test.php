@@ -27,7 +27,7 @@ $scheduleSrc = (string) file_get_contents($root . '/includes/sms_schedule.php');
 
 $check(str_contains($migrateSrc, 'company_sms_templates'), 'migrate creates company_sms_templates');
 $check(str_contains($migrateSrc, 'function folio_ensure_company_sms_templates'), 'ensure helper exists');
-$check(preg_match("/folio_schema_stamp\\(\\): string\\s*\\{\\s*return '95';/", $migrateSrc) === 1, 'schema stamp 95');
+$check(preg_match("/folio_schema_stamp\\(\\): string\\s*\\{\\s*return '96';/", $migrateSrc) === 1, 'schema stamp 96');
 
 $check(str_contains($smsSrc, 'function company_sms_editable_kinds'), 'editable kinds helper');
 $check(str_contains($smsSrc, 'function company_sms_template_save'), 'save helper');

@@ -186,7 +186,8 @@ function company_sms_schedule_upsert(
     string $cadence,
     int $maxSends,
     int $userId = 0,
-    ?DateTimeImmutable $sendAt = null
+    ?DateTimeImmutable $sendAt = null,
+    string $messageBody = ''
 ): array {
     company_sms_schedule_ensure_table();
     $cid = (int) ($company['id'] ?? 0);
@@ -218,16 +219,75 @@ function company_sms_schedule_upsert(
     $remaining = ($cadence === 'on_due' || $cadence === 'once') ? 1 : $maxSends;
     $stamp = $now->format('Y-m-d H:i:s');
     $nextStr = $next->format('Y-m-d H:i:s');
+    // Store typed message for the next fire only (Send later / first repeat). Cleared after send.
+    $messageBody = trim(preg_replace('/\s+/', ' ', $messageBody) ?? $messageBody);
+    $maxLen = defined('SMS_MAX_LEN') ? (int) SMS_MAX_LEN : 160;
+    if (function_exists('mb_substr')) {
+        $messageBody = mb_substr($messageBody, 0, $maxLen);
+    } else {
+        $messageBody = substr($messageBody, 0, $maxLen);
+    }
+    $hasMessageCol = true;
+    try {
+        $hasMessageCol = function_exists('db_has_column')
+            ? db_has_column(db(), 'company_sms_schedules', 'message_body')
+            : true;
+    } catch (Throwable $e) {
+        $hasMessageCol = false;
+    }
     try {
         $existing = company_sms_schedule_for_document($cid, $docId);
         if ($existing) {
-            db_exec(
-                'UPDATE company_sms_schedules
-                 SET party_id=?, user_id=?, cadence=?, max_sends=?, remaining=?, next_run_at=?,
-                     status=?, last_claim_key=\'\', pause_reason=\'\', updated_at=?
-                 WHERE id=?',
-                'iisiiissi',
+            if ($hasMessageCol) {
+                db_exec(
+                    'UPDATE company_sms_schedules
+                     SET party_id=?, user_id=?, cadence=?, max_sends=?, remaining=?, next_run_at=?,
+                         status=?, last_claim_key=\'\', pause_reason=\'\', message_body=?, updated_at=?
+                     WHERE id=?',
+                    'iisiiisssi',
+                    [
+                        $partyId,
+                        $userId,
+                        $cadence,
+                        $maxSends,
+                        $remaining,
+                        $nextStr,
+                        'active',
+                        $messageBody,
+                        $stamp,
+                        (int) $existing['id'],
+                    ]
+                );
+            } else {
+                db_exec(
+                    'UPDATE company_sms_schedules
+                     SET party_id=?, user_id=?, cadence=?, max_sends=?, remaining=?, next_run_at=?,
+                         status=?, last_claim_key=\'\', pause_reason=\'\', updated_at=?
+                     WHERE id=?',
+                    'iisiiissi',
+                    [
+                        $partyId,
+                        $userId,
+                        $cadence,
+                        $maxSends,
+                        $remaining,
+                        $nextStr,
+                        'active',
+                        $stamp,
+                        (int) $existing['id'],
+                    ]
+                );
+            }
+            $row = company_sms_schedule_by_id((int) $existing['id']);
+        } elseif ($hasMessageCol) {
+            $newId = db_exec(
+                'INSERT INTO company_sms_schedules
+                 (company_id, document_id, party_id, user_id, cadence, max_sends, remaining, next_run_at, status, message_body, created_at, updated_at)
+                 VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
+                'iiiisiisssss',
                 [
+                    $cid,
+                    $docId,
                     $partyId,
                     $userId,
                     $cadence,
@@ -235,11 +295,12 @@ function company_sms_schedule_upsert(
                     $remaining,
                     $nextStr,
                     'active',
+                    $messageBody,
                     $stamp,
-                    (int) $existing['id'],
+                    $stamp,
                 ]
             );
-            $row = company_sms_schedule_by_id((int) $existing['id']);
+            $row = company_sms_schedule_by_id((int) $newId);
         } else {
             $newId = db_exec(
                 'INSERT INTO company_sms_schedules
@@ -496,6 +557,7 @@ function company_sms_schedule_send_one(array $schedule): array
     $amountVars = function_exists('company_sms_resolve_amount')
         ? company_sms_resolve_amount($doc, $kind, $cid, $partyId)
         : ['amount' => '', 'ref' => ''];
+    $storedBody = trim((string) ($schedule['message_body'] ?? ''));
     $sent = company_sms_send_manual(
         $company,
         $party ?: [],
@@ -504,8 +566,22 @@ function company_sms_schedule_send_one(array $schedule): array
         $docId,
         0,
         (string) ($amountVars['ref'] ?? ''),
-        'auto_reminder'
+        'auto_reminder',
+        $storedBody
     );
+    // One-shot typed body is for the next fire only - later repeats use the template.
+    if ($storedBody !== '' && !empty($sent['ok'])) {
+        try {
+            if (function_exists('db_has_column') && db_has_column(db(), 'company_sms_schedules', 'message_body')) {
+                db_exec(
+                    'UPDATE company_sms_schedules SET message_body=\'\' WHERE id=?',
+                    'i',
+                    [$id]
+                );
+            }
+        } catch (Throwable $e) {
+        }
+    }
     if (empty($sent['ok'])) {
         // Failed send: still advance/pause carefully.
         if (($sent['error'] ?? '') !== '' && stripos((string) $sent['error'], 'credit') !== false) {
