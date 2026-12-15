@@ -966,10 +966,13 @@ $cadenceOptions = function_exists('company_sms_schedule_cadence_options')
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     csrf_check();
     $postAction = (string) post('action');
-    if ($postAction === 'cancel_sms_schedule' && $docId > 0 && function_exists('company_sms_schedule_cancel')) {
-        company_sms_schedule_cancel($cid, $docId);
-        flash('Scheduled SMS cancelled.');
-        redirect(company_sms_href($partyId, $docId, $kind));
+    if ($postAction === 'cancel_sms_schedule' && function_exists('company_sms_schedule_cancel')) {
+        $cancelDocId = (int) (post('document_id') ?: $docId);
+        if ($cancelDocId > 0) {
+            company_sms_schedule_cancel($cid, $cancelDocId);
+            flash('Scheduled SMS cancelled.');
+        }
+        redirect(company_sms_href($partyId, $cancelDocId > 0 ? $cancelDocId : ($docId > 0 ? $docId : null), $kind) . '#sms-waiting');
     }
 
     $fresh = db_one('SELECT * FROM companies WHERE id = ?', 'i', [$cid]) ?: $company;
@@ -1021,7 +1024,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $msg .= ' Later repeats use your SMS template until it is paid or the max is reached.';
             }
             flash($msg);
-            redirect('document_view.php?id=' . $docId);
+            redirect(company_sms_href($partyId, $docId, $kind) . '#sms-waiting');
         }
         flash((string) ($sched['error'] ?? 'Could not schedule SMS.'), 'err');
         redirect(company_sms_href($partyId, $docId, $kind));
@@ -1068,6 +1071,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     flash((string) ($sent['error'] ?? 'SMS failed.'), 'err');
     redirect(company_sms_href($partyId, $docId > 0 ? $docId : null, $kind));
 }
+
+$waitingSchedules = function_exists('company_sms_schedules_waiting')
+    ? company_sms_schedules_waiting($cid, $partyId, $docId)
+    : [];
+$sendHistory = function_exists('company_sms_send_history')
+    ? company_sms_send_history($cid, $partyId, $docId)
+    : [];
 
 layout_start('Send SMS', $user);
 ?>
@@ -1307,4 +1317,78 @@ layout_start('Send SMS', $user);
 })();
 </script>
 <?php endif; ?>
+
+<div class="card form-wide sms-history" id="sms-waiting" style="margin-top:16px">
+  <div class="card-head"><h2><?= icon('clock', 16) ?>Waiting</h2></div>
+  <?php if (!$waitingSchedules): ?>
+    <p class="hint" style="padding:0 22px 18px;margin:0">No scheduled SMS waiting for this client<?= $docId > 0 ? ' / invoice' : '' ?>.</p>
+  <?php else: ?>
+    <div class="sms-history-list">
+      <?php foreach ($waitingSchedules as $wRow):
+          $wWhen = company_sms_schedule_format_when((string) ($wRow['next_run_at'] ?? ''));
+          $wLabel = company_sms_schedule_label($wRow);
+          $wStatus = (string) ($wRow['status'] ?? 'active');
+          $wBody = trim((string) ($wRow['message_body'] ?? ''));
+          $wDoc = (int) ($wRow['document_id'] ?? 0);
+          $wSnippet = $wBody !== '' ? $wBody : 'Uses SMS template when it sends';
+          ?>
+        <article class="sms-history-row">
+          <div class="sms-history-main">
+            <strong><?= h($wWhen !== '' ? $wWhen : 'Time not set') ?></strong>
+            <span class="pill"><?= h($wLabel) ?></span>
+            <?php if ($wStatus === 'paused'): ?><span class="pill">Paused</span><?php endif; ?>
+            <p class="sms-history-snippet"><?= h($wSnippet) ?></p>
+            <p class="hint" style="margin:4px 0 0">To <?= h($phoneDisplay !== '' ? $phoneDisplay : 'client phone') ?><?= $wDoc > 0 ? ' · Invoice #' . $wDoc : '' ?></p>
+          </div>
+          <?php if ($wDoc > 0 && function_exists('company_sms_schedule_cancel')): ?>
+            <form method="post" class="sms-history-actions">
+              <?= csrf_field() ?>
+              <input type="hidden" name="party_id" value="<?= (int) $partyId ?>">
+              <input type="hidden" name="document_id" value="<?= $wDoc ?>">
+              <input type="hidden" name="kind" value="<?= h($kind) ?>">
+              <button class="btn ghost sm" type="submit" name="action" value="cancel_sms_schedule">Cancel</button>
+            </form>
+          <?php endif; ?>
+        </article>
+      <?php endforeach; ?>
+    </div>
+  <?php endif; ?>
+</div>
+
+<div class="card form-wide sms-history" id="sms-sent" style="margin-top:16px">
+  <div class="card-head"><h2><?= icon('send', 16) ?>Sent / Failed</h2></div>
+  <?php if (!$sendHistory): ?>
+    <p class="hint" style="padding:0 22px 18px;margin:0">No sent or failed SMS for this client<?= $docId > 0 ? ' / invoice' : '' ?> yet.</p>
+  <?php else: ?>
+    <div class="sms-history-list">
+      <?php foreach ($sendHistory as $hRow):
+          $hWhen = trim((string) ($hRow['created_at'] ?? ''));
+          $hWhenLabel = $hWhen !== '' && function_exists('format_when') ? format_when($hWhen) : ($hWhen !== '' ? $hWhen : '-');
+          $hStatus = (string) ($hRow['status'] ?? '');
+          $hKind = (string) ($hRow['kind'] ?? '');
+          $hKindLabel = $hKind === 'custom' ? 'Custom' : (company_sms_template_labels()[$hKind] ?? $hKind);
+          $hPhone = (string) ($hRow['phone'] ?? '');
+          if ($hPhone !== '' && function_exists('phone_format_international')) {
+              $hPhone = phone_format_international($hPhone);
+          }
+          $hBody = trim((string) ($hRow['body'] ?? ''));
+          $hErr = trim((string) ($hRow['error'] ?? ''));
+          $hPill = $hStatus === 'sent' ? 'ok' : ($hStatus === 'failed' ? 'bad' : '');
+          ?>
+        <article class="sms-history-row">
+          <div class="sms-history-main">
+            <strong><?= h($hWhenLabel) ?></strong>
+            <?php if ($hStatus !== ''): ?><span class="pill<?= $hPill !== '' ? ' ' . h($hPill) : '' ?>"><?= h($hStatus) ?></span><?php endif; ?>
+            <?php if ($hKindLabel !== ''): ?><span class="muted"><?= h($hKindLabel) ?></span><?php endif; ?>
+            <p class="sms-history-snippet"><?= h($hBody !== '' ? $hBody : '-') ?></p>
+            <p class="hint" style="margin:4px 0 0">To <?= h($hPhone !== '' ? $hPhone : '-') ?></p>
+            <?php if ($hStatus === 'failed' && $hErr !== ''): ?>
+              <p class="flash flash-err" style="margin:8px 0 0;padding:8px 10px"><?= h($hErr) ?></p>
+            <?php endif; ?>
+          </div>
+        </article>
+      <?php endforeach; ?>
+    </div>
+  <?php endif; ?>
+</div>
 <?php layout_end(); ?>

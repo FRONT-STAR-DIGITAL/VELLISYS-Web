@@ -178,6 +178,161 @@ function company_sms_schedule_next_slot(DateTimeImmutable $from, string $cadence
 }
 
 /**
+ * Ensure schedules table + message_body column exist (self-heal after deploys).
+ */
+function company_sms_schedule_ensure_message_body_column(): bool
+{
+    company_sms_schedule_ensure_table();
+    if (!function_exists('db') || !function_exists('db_has_column')) {
+        return false;
+    }
+    try {
+        $db = db();
+        if (db_has_column($db, 'company_sms_schedules', 'message_body', true)) {
+            return true;
+        }
+        @$db->query("ALTER TABLE company_sms_schedules ADD COLUMN message_body VARCHAR(200) NOT NULL DEFAULT ''");
+        return db_has_column($db, 'company_sms_schedules', 'message_body', true);
+    } catch (Throwable $e) {
+        return false;
+    }
+}
+
+/**
+ * Plain words for schedule save failures (no SQL dumps).
+ */
+function company_sms_schedule_plain_error(Throwable $e): string
+{
+    $raw = strtolower(trim($e->getMessage()));
+    if ($raw === '') {
+        return 'Could not save the scheduled SMS. Try again.';
+    }
+    if (str_contains($raw, 'parameter mismatch') || str_contains($raw, 'bind')) {
+        return 'Could not save the scheduled SMS (form data did not match). Reload and try again.';
+    }
+    if (str_contains($raw, 'unknown column') && str_contains($raw, 'message_body')) {
+        return 'SMS scheduling needs a quick database update. Reload this page and try again.';
+    }
+    if (str_contains($raw, 'unknown column') || str_contains($raw, "doesn't exist")) {
+        return 'SMS scheduling is not fully set up on this desk yet. Reload and try again.';
+    }
+    if (str_contains($raw, 'duplicate')) {
+        return 'A schedule for this invoice already exists. Cancel it first, or change the time and save again.';
+    }
+    if (str_contains($raw, 'datetime') || str_contains($raw, 'incorrect')) {
+        return 'That send date or time could not be saved. Pick another time and try again.';
+    }
+    return 'Could not save the scheduled SMS. Try again in a moment.';
+}
+
+/**
+ * Build INSERT/UPDATE bind plan for a schedule row (testable without MySQL).
+ *
+ * @return array{sql:string,types:string,params:array,id?:int}
+ */
+function company_sms_schedule_write_plan(
+    bool $isUpdate,
+    int $existingId,
+    int $cid,
+    int $docId,
+    int $partyId,
+    int $userId,
+    string $cadence,
+    int $maxSends,
+    int $remaining,
+    string $nextStr,
+    string $stamp,
+    string $messageBody,
+    bool $hasMessageCol
+): array {
+    if ($isUpdate) {
+        if ($hasMessageCol) {
+            // party, user, cadence, max, remaining, next, status, message, updated, id
+            return [
+                'sql' => 'UPDATE company_sms_schedules
+                     SET party_id=?, user_id=?, cadence=?, max_sends=?, remaining=?, next_run_at=?,
+                         status=?, last_claim_key=\'\', pause_reason=\'\', message_body=?, updated_at=?
+                     WHERE id=?',
+                'types' => 'iisiissssi',
+                'params' => [
+                    $partyId,
+                    $userId,
+                    $cadence,
+                    $maxSends,
+                    $remaining,
+                    $nextStr,
+                    'active',
+                    $messageBody,
+                    $stamp,
+                    $existingId,
+                ],
+                'id' => $existingId,
+            ];
+        }
+        return [
+            'sql' => 'UPDATE company_sms_schedules
+                     SET party_id=?, user_id=?, cadence=?, max_sends=?, remaining=?, next_run_at=?,
+                         status=?, last_claim_key=\'\', pause_reason=\'\', updated_at=?
+                     WHERE id=?',
+            'types' => 'iisiiissi',
+            'params' => [
+                $partyId,
+                $userId,
+                $cadence,
+                $maxSends,
+                $remaining,
+                $nextStr,
+                'active',
+                $stamp,
+                $existingId,
+            ],
+            'id' => $existingId,
+        ];
+    }
+    if ($hasMessageCol) {
+        return [
+            'sql' => 'INSERT INTO company_sms_schedules
+                 (company_id, document_id, party_id, user_id, cadence, max_sends, remaining, next_run_at, status, message_body, created_at, updated_at)
+                 VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
+            'types' => 'iiiisiisssss',
+            'params' => [
+                $cid,
+                $docId,
+                $partyId,
+                $userId,
+                $cadence,
+                $maxSends,
+                $remaining,
+                $nextStr,
+                'active',
+                $messageBody,
+                $stamp,
+                $stamp,
+            ],
+        ];
+    }
+    return [
+        'sql' => 'INSERT INTO company_sms_schedules
+                 (company_id, document_id, party_id, user_id, cadence, max_sends, remaining, next_run_at, status, created_at, updated_at)
+                 VALUES (?,?,?,?,?,?,?,?,?,?,?)',
+        'types' => 'iiiisiissss',
+        'params' => [
+            $cid,
+            $docId,
+            $partyId,
+            $userId,
+            $cadence,
+            $maxSends,
+            $remaining,
+            $nextStr,
+            'active',
+            $stamp,
+            $stamp,
+        ],
+    ];
+}
+
+/**
  * @return array{ok:bool,error?:string,schedule?:array}
  */
 function company_sms_schedule_upsert(
@@ -190,6 +345,7 @@ function company_sms_schedule_upsert(
     string $messageBody = ''
 ): array {
     company_sms_schedule_ensure_table();
+    $hasMessageCol = company_sms_schedule_ensure_message_body_column();
     $cid = (int) ($company['id'] ?? 0);
     $docId = (int) ($doc['id'] ?? 0);
     $partyId = (int) ($doc['party_id'] ?? 0);
@@ -227,108 +383,75 @@ function company_sms_schedule_upsert(
     } else {
         $messageBody = substr($messageBody, 0, $maxLen);
     }
-    $hasMessageCol = true;
-    try {
-        $hasMessageCol = function_exists('db_has_column')
-            ? db_has_column(db(), 'company_sms_schedules', 'message_body')
-            : true;
-    } catch (Throwable $e) {
-        $hasMessageCol = false;
-    }
-    try {
+
+    $run = static function (bool $withMessage) use (
+        $cid,
+        $docId,
+        $partyId,
+        $userId,
+        $cadence,
+        $maxSends,
+        $remaining,
+        $nextStr,
+        $stamp,
+        $messageBody
+    ): array {
         $existing = company_sms_schedule_for_document($cid, $docId);
-        if ($existing) {
-            if ($hasMessageCol) {
-                db_exec(
-                    'UPDATE company_sms_schedules
-                     SET party_id=?, user_id=?, cadence=?, max_sends=?, remaining=?, next_run_at=?,
-                         status=?, last_claim_key=\'\', pause_reason=\'\', message_body=?, updated_at=?
-                     WHERE id=?',
-                    'iisiiisssi',
-                    [
-                        $partyId,
-                        $userId,
-                        $cadence,
-                        $maxSends,
-                        $remaining,
-                        $nextStr,
-                        'active',
-                        $messageBody,
-                        $stamp,
-                        (int) $existing['id'],
-                    ]
-                );
-            } else {
-                db_exec(
-                    'UPDATE company_sms_schedules
-                     SET party_id=?, user_id=?, cadence=?, max_sends=?, remaining=?, next_run_at=?,
-                         status=?, last_claim_key=\'\', pause_reason=\'\', updated_at=?
-                     WHERE id=?',
-                    'iisiiissi',
-                    [
-                        $partyId,
-                        $userId,
-                        $cadence,
-                        $maxSends,
-                        $remaining,
-                        $nextStr,
-                        'active',
-                        $stamp,
-                        (int) $existing['id'],
-                    ]
-                );
-            }
-            $row = company_sms_schedule_by_id((int) $existing['id']);
-        } elseif ($hasMessageCol) {
-            $newId = db_exec(
-                'INSERT INTO company_sms_schedules
-                 (company_id, document_id, party_id, user_id, cadence, max_sends, remaining, next_run_at, status, message_body, created_at, updated_at)
-                 VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
-                'iiiisiisssss',
-                [
-                    $cid,
-                    $docId,
-                    $partyId,
-                    $userId,
-                    $cadence,
-                    $maxSends,
-                    $remaining,
-                    $nextStr,
-                    'active',
-                    $messageBody,
-                    $stamp,
-                    $stamp,
-                ]
-            );
-            $row = company_sms_schedule_by_id((int) $newId);
-        } else {
-            $newId = db_exec(
-                'INSERT INTO company_sms_schedules
-                 (company_id, document_id, party_id, user_id, cadence, max_sends, remaining, next_run_at, status, created_at, updated_at)
-                 VALUES (?,?,?,?,?,?,?,?,?,?,?)',
-                'iiiisiissss',
-                [
-                    $cid,
-                    $docId,
-                    $partyId,
-                    $userId,
-                    $cadence,
-                    $maxSends,
-                    $remaining,
-                    $nextStr,
-                    'active',
-                    $stamp,
-                    $stamp,
-                ]
-            );
-            $row = company_sms_schedule_by_id((int) $newId);
+        $isUpdate = (bool) $existing;
+        $existingId = (int) ($existing['id'] ?? 0);
+        $plan = company_sms_schedule_write_plan(
+            $isUpdate,
+            $existingId,
+            $cid,
+            $docId,
+            $partyId,
+            $userId,
+            $cadence,
+            $maxSends,
+            $remaining,
+            $nextStr,
+            $stamp,
+            $messageBody,
+            $withMessage
+        );
+        // Guard: placeholders, types, and params must always match (caught the stamp-96 bind bug).
+        $ph = substr_count($plan['sql'], '?');
+        if ($ph !== strlen($plan['types']) || $ph !== count($plan['params'])) {
+            throw new InvalidArgumentException('SQL parameter mismatch.');
         }
+        $newId = db_exec($plan['sql'], $plan['types'], $plan['params']);
+        $id = $isUpdate ? $existingId : (int) $newId;
+        $row = company_sms_schedule_by_id($id);
         if (!$row) {
-            return ['ok' => false, 'error' => 'Could not save the schedule.'];
+            throw new RuntimeException('Schedule row missing after save.');
         }
+        return $row;
+    };
+
+    try {
+        $row = $run($hasMessageCol);
         return ['ok' => true, 'schedule' => $row];
     } catch (Throwable $e) {
-        return ['ok' => false, 'error' => 'Could not save the schedule.'];
+        $msg = strtolower($e->getMessage());
+        // Self-heal: column missing mid-request → add it and retry once; or fall back without it.
+        if (str_contains($msg, 'message_body') || str_contains($msg, 'unknown column')) {
+            $healed = company_sms_schedule_ensure_message_body_column();
+            try {
+                $row = $run($healed);
+                return ['ok' => true, 'schedule' => $row];
+            } catch (Throwable $e2) {
+                if ($healed) {
+                    return ['ok' => false, 'error' => company_sms_schedule_plain_error($e2)];
+                }
+                try {
+                    $row = $run(false);
+                    return ['ok' => true, 'schedule' => $row];
+                } catch (Throwable $e3) {
+                    return ['ok' => false, 'error' => company_sms_schedule_plain_error($e3)];
+                }
+            }
+        }
+        return ['ok' => false, 'error' => company_sms_schedule_plain_error($e)];
     }
 }
 
@@ -751,4 +874,75 @@ function company_sms_schedule_paused_notice(int $companyId): string
     } catch (Throwable $e) {
     }
     return '';
+}
+
+/**
+ * Waiting schedules for this Send SMS context (open invoice preferred, else party).
+ *
+ * @return list<array>
+ */
+function company_sms_schedules_waiting(int $companyId, int $partyId, int $documentId = 0, int $limit = 20): array
+{
+    if ($companyId < 1) {
+        return [];
+    }
+    company_sms_schedule_ensure_table();
+    $limit = max(1, min(50, $limit));
+    try {
+        if ($documentId > 0) {
+            return db_all(
+                "SELECT * FROM company_sms_schedules
+                 WHERE company_id = ? AND document_id = ? AND status IN ('active','paused')
+                 ORDER BY next_run_at ASC, id ASC LIMIT {$limit}",
+                'ii',
+                [$companyId, $documentId]
+            );
+        }
+        if ($partyId > 0) {
+            return db_all(
+                "SELECT * FROM company_sms_schedules
+                 WHERE company_id = ? AND party_id = ? AND status IN ('active','paused')
+                 ORDER BY next_run_at ASC, id ASC LIMIT {$limit}",
+                'ii',
+                [$companyId, $partyId]
+            );
+        }
+    } catch (Throwable $e) {
+    }
+    return [];
+}
+
+/**
+ * Recent sent/failed SMS for this client or invoice (Send SMS history).
+ *
+ * @return list<array>
+ */
+function company_sms_send_history(int $companyId, int $partyId, int $documentId = 0, int $limit = 30): array
+{
+    if ($companyId < 1) {
+        return [];
+    }
+    $limit = max(1, min(80, $limit));
+    try {
+        if ($documentId > 0) {
+            return db_all(
+                "SELECT * FROM company_sms_log
+                 WHERE company_id = ? AND document_id = ?
+                 ORDER BY id DESC LIMIT {$limit}",
+                'ii',
+                [$companyId, $documentId]
+            );
+        }
+        if ($partyId > 0) {
+            return db_all(
+                "SELECT * FROM company_sms_log
+                 WHERE company_id = ? AND party_id = ?
+                 ORDER BY id DESC LIMIT {$limit}",
+                'ii',
+                [$companyId, $partyId]
+            );
+        }
+    } catch (Throwable $e) {
+    }
+    return [];
 }

@@ -8565,6 +8565,49 @@ body.has-upload-progress .app-tabbar {
   }
 }
 
+.sms-history-list {
+  display: grid;
+  gap: 10px;
+  padding: 0 16px 18px;
+}
+.sms-history-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  align-items: flex-start;
+  justify-content: space-between;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #fff;
+}
+.sms-history-main {
+  min-width: 0;
+  flex: 1 1 220px;
+}
+.sms-history-main strong {
+  display: inline-block;
+  margin-right: 8px;
+}
+.sms-history-snippet {
+  margin: 8px 0 0;
+  font-size: 13.5px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  color: var(--ink, #08143a);
+}
+.sms-history-actions {
+  flex: 0 0 auto;
+  margin: 0;
+}
+@media (max-width: 640px) {
+  .sms-history-list { padding: 0 12px 16px; }
+  .sms-history-row { padding: 12px; }
+  .sms-history-actions { width: 100%; }
+  .sms-history-actions .btn { width: 100%; justify-content: center; min-height: 40px; }
+}
+
 /*
  * Settings desktop/tablet (≥768px) only.
  * Mobile (<768) stays on the base TikTok-style rules above - do not mirror these there.
