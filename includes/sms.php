@@ -1080,7 +1080,7 @@ function company_sms_party_phone(?array $party): string
     return $phone;
 }
 
-/** Default ≤160-char templates for desk client reminders. Placeholders: {brand} {name} {amount} {ref}. */
+/** Default ≤160-char templates for desk client reminders. Placeholders: {brand}/{company} {name} {amount} {date} {ref}. */
 function company_sms_default_templates(): array
 {
     return [
@@ -1088,6 +1088,31 @@ function company_sms_default_templates(): array
         'overdue' => '{brand}: Hi {name}, {amount} is overdue. Please pay to keep your account current. Thank you.',
         'payment' => '{brand}: Reminder for {name} - please pay {amount}. Thank you.',
         'received' => '{brand}: Payment received from {name}: {amount}{ref}. Thank you.',
+    ];
+}
+
+/**
+ * Kinds companies may edit (not platform expiry SMS, not log-only auto_reminder).
+ *
+ * @return list<string>
+ */
+function company_sms_editable_kinds(): array
+{
+    return array_keys(company_sms_default_templates());
+}
+
+/**
+ * @return array<string,string> placeholder => short hint
+ */
+function company_sms_template_placeholders(): array
+{
+    return [
+        '{name}' => 'client name',
+        '{amount}' => 'money amount',
+        '{brand}' => 'your business name',
+        '{company}' => 'same as brand',
+        '{date}' => 'due date or today',
+        '{ref}' => 'document number (payment received)',
     ];
 }
 
@@ -1103,6 +1128,163 @@ function company_sms_template_labels(): array
         'received' => 'Payment received',
         'auto_reminder' => 'Auto reminder',
     ];
+}
+
+function company_sms_templates_ready(): bool
+{
+    static $ok = null;
+    if ($ok !== null) {
+        return $ok;
+    }
+    try {
+        if (function_exists('folio_ensure_company_sms_templates') && function_exists('db')) {
+            folio_ensure_company_sms_templates(db());
+        }
+        // Probe once; CREATE IF NOT EXISTS runs in ensure.
+        db_one('SELECT 1 AS ok FROM company_sms_templates LIMIT 1');
+        $ok = true;
+    } catch (Throwable $e) {
+        $ok = false;
+    }
+    return $ok;
+}
+
+function company_sms_template_len(string $s): int
+{
+    return function_exists('mb_strlen') ? mb_strlen($s) : strlen($s);
+}
+
+/**
+ * True when a custom body is usable (non-empty, within limit, no unknown {tokens}).
+ */
+function company_sms_template_body_valid(string $body): bool
+{
+    $body = trim($body);
+    if ($body === '') {
+        return false;
+    }
+    if (company_sms_template_len($body) > SMS_MAX_LEN) {
+        return false;
+    }
+    if (preg_match_all('/\{[a-zA-Z0-9_]+\}/', $body, $m)) {
+        $allowed = array_keys(company_sms_template_placeholders());
+        foreach ($m[0] as $token) {
+            if (!in_array($token, $allowed, true)) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+/**
+ * Stored custom body for one kind, or '' when using the default.
+ */
+function company_sms_template_custom(int $companyId, string $kind): string
+{
+    if ($companyId < 1 || !isset(company_sms_default_templates()[$kind]) || !company_sms_templates_ready()) {
+        return '';
+    }
+    try {
+        $row = db_one(
+            'SELECT body FROM company_sms_templates WHERE company_id = ? AND kind = ?',
+            'is',
+            [$companyId, $kind]
+        );
+        return trim((string) ($row['body'] ?? ''));
+    } catch (Throwable $e) {
+        return '';
+    }
+}
+
+/**
+ * Effective template text for a company + kind (custom if valid, else default).
+ */
+function company_sms_template_body(int $companyId, string $kind): string
+{
+    $defaults = company_sms_default_templates();
+    if (!isset($defaults[$kind])) {
+        $kind = 'balance';
+    }
+    $custom = company_sms_template_custom($companyId, $kind);
+    if (company_sms_template_body_valid($custom)) {
+        return $custom;
+    }
+    return $defaults[$kind];
+}
+
+/**
+ * @return array{ok:bool,error?:string,body?:string,is_default?:bool}
+ */
+function company_sms_template_save(int $companyId, string $kind, string $body): array
+{
+    $defaults = company_sms_default_templates();
+    if ($companyId < 1 || !isset($defaults[$kind])) {
+        return ['ok' => false, 'error' => 'Unknown SMS template.'];
+    }
+    if (!company_sms_templates_ready()) {
+        return ['ok' => false, 'error' => 'SMS templates are not ready yet. Reload and try again.'];
+    }
+    $body = trim($body);
+    // Empty or same as default → clear override (Reset / fall back).
+    if ($body === '' || $body === $defaults[$kind]) {
+        company_sms_template_reset($companyId, $kind);
+        return ['ok' => true, 'body' => $defaults[$kind], 'is_default' => true];
+    }
+    if (company_sms_template_len($body) > SMS_MAX_LEN) {
+        return [
+            'ok' => false,
+            'error' => 'Keep the template at ' . SMS_MAX_LEN . ' characters or fewer (placeholders count toward the limit).',
+        ];
+    }
+    if (!company_sms_template_body_valid($body)) {
+        return [
+            'ok' => false,
+            'error' => 'Use only these placeholders: {name} {amount} {brand} {company} {date} {ref}.',
+        ];
+    }
+    $now = date('Y-m-d H:i:s');
+    try {
+        db_exec(
+            'INSERT INTO company_sms_templates (company_id, kind, body, updated_at) VALUES (?,?,?,?)
+             ON DUPLICATE KEY UPDATE body = VALUES(body), updated_at = VALUES(updated_at)',
+            'isss',
+            [$companyId, $kind, $body, $now]
+        );
+        return ['ok' => true, 'body' => $body, 'is_default' => false];
+    } catch (Throwable $e) {
+        return ['ok' => false, 'error' => 'Could not save the SMS template.'];
+    }
+}
+
+function company_sms_template_reset(int $companyId, string $kind): bool
+{
+    if ($companyId < 1 || !isset(company_sms_default_templates()[$kind]) || !company_sms_templates_ready()) {
+        return false;
+    }
+    try {
+        db_exec('DELETE FROM company_sms_templates WHERE company_id = ? AND kind = ?', 'is', [$companyId, $kind]);
+        return true;
+    } catch (Throwable $e) {
+        return false;
+    }
+}
+
+/**
+ * @return array<string,array{body:string,is_default:bool}>
+ */
+function company_sms_templates_for_company(int $companyId): array
+{
+    $out = [];
+    foreach (company_sms_default_templates() as $kind => $default) {
+        $custom = company_sms_template_custom($companyId, $kind);
+        $useCustom = company_sms_template_body_valid($custom);
+        $out[$kind] = [
+            'body' => $useCustom ? $custom : $default,
+            'is_default' => !$useCustom,
+        ];
+    }
+    return $out;
 }
 
 /** Currency-prefixed money label; empty when amount is negligible. */
@@ -1288,18 +1470,28 @@ function company_sms_resolve_amount(?array $doc, string $kind, int $companyId, i
 }
 
 /**
- * @param array<string,string> $vars brand, name, amount, optional ref
+ * @param array<string,string> $vars brand, name, amount, optional ref/date
  */
-function company_sms_render(string $kind, array $vars): string
+function company_sms_render(string $kind, array $vars, int $companyId = 0): string
 {
     $defaults = company_sms_default_templates();
     if (!isset($defaults[$kind])) {
         $kind = 'balance';
     }
+    $tpl = $companyId > 0
+        ? company_sms_template_body($companyId, $kind)
+        : $defaults[$kind];
+    if (!company_sms_template_body_valid($tpl)) {
+        $tpl = $defaults[$kind];
+    }
     $brand = trim((string) ($vars['brand'] ?? 'Vellisys'));
     $name = trim((string) ($vars['name'] ?? 'client'));
     $amount = trim((string) ($vars['amount'] ?? ''));
     $ref = trim((string) ($vars['ref'] ?? ''));
+    $date = trim((string) ($vars['date'] ?? ''));
+    if ($date === '') {
+        $date = date('d M Y');
+    }
     $cut = static function (string $s, int $n): string {
         if (function_exists('mb_strlen') && function_exists('mb_substr')) {
             return mb_strlen($s) > $n ? (mb_substr($s, 0, max(1, $n - 1)) . '…') : $s;
@@ -1308,15 +1500,16 @@ function company_sms_render(string $kind, array $vars): string
     };
     $brand = $cut($brand, 28);
     $name = $cut($name, 36);
+    $date = $cut($date, 18);
     $amountText = $amount !== '' ? $amount : ($kind === 'received' ? 'your payment' : 'an amount');
     $len = static function (string $s): int {
         return function_exists('mb_strlen') ? mb_strlen($s) : strlen($s);
     };
-    $build = static function (string $refPart) use ($defaults, $kind, $brand, $name, $amountText): string {
+    $build = static function (string $refPart) use ($tpl, $brand, $name, $amountText, $date): string {
         $msg = str_replace(
-            ['{brand}', '{name}', '{amount}', '{ref}'],
-            [$brand, $name, $amountText, $refPart],
-            $defaults[$kind]
+            ['{brand}', '{company}', '{name}', '{amount}', '{ref}', '{date}'],
+            [$brand, $brand, $name, $amountText, $refPart, $date],
+            $tpl
         );
         return trim(preg_replace('/\s+/', ' ', $msg) ?? $msg);
     };
@@ -1324,6 +1517,11 @@ function company_sms_render(string $kind, array $vars): string
     // Prefer dropping the doc ref over truncating mid-sentence when over 160.
     if ($ref !== '' && $len($msg) > SMS_MAX_LEN) {
         $msg = $build('');
+    }
+    // Empty after replace → hard fallback to product default.
+    if ($msg === '') {
+        $tpl = $defaults[$kind];
+        $msg = $build($ref);
     }
     if ($len($msg) > SMS_MAX_LEN) {
         if (function_exists('mb_substr')) {
@@ -1545,12 +1743,22 @@ function company_sms_send_manual(
     if ($brand === '') {
         $brand = trim((string) ($company['name'] ?? 'Desk'));
     }
+    $date = '';
+    if ($documentId > 0 && function_exists('load_document')) {
+        $docForDate = load_document($documentId);
+        $due = trim((string) ($docForDate['due_date'] ?? ''));
+        if ($due !== '' && preg_match('/^\d{4}-\d{2}-\d{2}/', $due)) {
+            $ts = strtotime($due);
+            $date = $ts ? date('d M Y', $ts) : $due;
+        }
+    }
     $body = company_sms_render($kind, [
         'brand' => $brand,
         'name' => (string) ($party['name'] ?? 'client'),
         'amount' => $amountLabel,
         'ref' => $ref,
-    ]);
+        'date' => $date,
+    ], $companyId);
 
     if (!company_sms_spend_credit($companyId)) {
         return [

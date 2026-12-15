@@ -98,7 +98,41 @@ if ($hubMode) {
             $composePhone = trim(post('to_phone'));
             $composeBody = trim(post('message'));
         }
+        if (($action === 'save_template' || $action === 'reset_template') && is_desk_admin()) {
+            $tplKind = strtolower(trim((string) post('template_kind')));
+            if (!in_array($tplKind, company_sms_editable_kinds(), true)) {
+                flash('Unknown SMS template.', 'err');
+                redirect('company_sms.php#templates');
+            }
+            $labels = company_sms_template_labels();
+            $label = $labels[$tplKind] ?? $tplKind;
+            if ($action === 'reset_template') {
+                company_sms_template_reset($cid, $tplKind);
+                flash($label . ' reset to the default wording.');
+                redirect('company_sms.php#templates');
+            }
+            $saved = company_sms_template_save($cid, $tplKind, (string) post('template_body'));
+            if (!empty($saved['ok'])) {
+                flash(
+                    !empty($saved['is_default'])
+                        ? ($label . ' now uses the default wording.')
+                        : ($label . ' template saved.')
+                );
+                redirect('company_sms.php#templates');
+            }
+            flash((string) ($saved['error'] ?? 'Could not save the template.'), 'err');
+            redirect('company_sms.php#templates');
+        }
     }
+
+    $smsTemplates = function_exists('company_sms_templates_for_company')
+        ? company_sms_templates_for_company($cid)
+        : [];
+    $smsTemplatePlaceholders = function_exists('company_sms_template_placeholders')
+        ? company_sms_template_placeholders()
+        : [];
+    $smsTemplateDefaults = company_sms_default_templates();
+    $smsTemplateLabels = company_sms_template_labels();
 
     // Auto-recheck pending Pesapal packs when the hub opens (covers delayed IPN).
     $pendingPesapal = [];
@@ -605,6 +639,65 @@ body.sms-log-modal-open { overflow: hidden; }
   </form>
 </div>
 
+<?php if (is_desk_admin() && $smsTemplates): ?>
+<div class="card form-wide sms-hub" id="templates" style="margin-bottom:16px">
+  <div class="card-head"><h2><?= icon('pencil', 16) ?>SMS templates</h2></div>
+  <div class="sms-hub-compose-form" style="padding-top:0">
+    <p class="hint" style="margin:0 0 14px">
+      Edit the wording used for Balance due, Overdue, Payment reminder, and Payment received - including scheduled debtor reminders.
+      Placeholders:
+      <?php
+        $phBits = [];
+        foreach ($smsTemplatePlaceholders as $token => $hint) {
+            $phBits[] = '<code>' . h($token) . '</code> ' . h($hint);
+        }
+        echo implode(' · ', $phBits);
+      ?>.
+      Leave blank or tap Reset to default to use the built-in text. Empty or invalid wording falls back safely when sending.
+    </p>
+    <?php foreach ($smsTemplates as $tplKind => $tplInfo):
+        $tplBody = (string) ($tplInfo['body'] ?? '');
+        $tplDefault = (string) ($smsTemplateDefaults[$tplKind] ?? '');
+        $tplLabel = (string) ($smsTemplateLabels[$tplKind] ?? $tplKind);
+        $tplIsDefault = !empty($tplInfo['is_default']);
+        $tplLen = function_exists('company_sms_template_len')
+            ? company_sms_template_len($tplBody)
+            : strlen($tplBody);
+        ?>
+      <form method="post" class="sms-tpl-block" data-sms-tpl style="margin:0 0 18px;padding-bottom:16px;border-bottom:1px solid var(--line)">
+        <?= csrf_field() ?>
+        <input type="hidden" name="template_kind" value="<?= h($tplKind) ?>">
+        <label for="tpl_<?= h($tplKind) ?>">
+          <?= h($tplLabel) ?>
+          <?php if ($tplIsDefault): ?>
+            <span class="muted" style="font-weight:600"> · default</span>
+          <?php else: ?>
+            <span class="muted" style="font-weight:600"> · custom</span>
+          <?php endif; ?>
+        </label>
+        <textarea
+          id="tpl_<?= h($tplKind) ?>"
+          name="template_body"
+          rows="3"
+          maxlength="<?= (int) SMS_MAX_LEN ?>"
+          data-sms-tpl-body
+          data-default="<?= h($tplDefault) ?>"
+          placeholder="<?= h($tplDefault) ?>"
+        ><?= h($tplBody) ?></textarea>
+        <p class="sms-compose-meta">
+          <span><span data-sms-tpl-count><?= (int) $tplLen ?></span> / <?= (int) SMS_MAX_LEN ?></span>
+          <span class="sms-compose-credits">1 credit per send when ≤<?= (int) SMS_MAX_LEN ?> characters</span>
+        </p>
+        <div class="actions sms-hub-actions" style="margin-top:10px">
+          <button class="btn" type="submit" name="action" value="save_template"><?= icon('check', 16) ?>Save</button>
+          <button class="btn ghost" type="submit" name="action" value="reset_template"><?= icon('refresh', 16) ?>Reset to default</button>
+        </div>
+      </form>
+    <?php endforeach; ?>
+  </div>
+</div>
+<?php endif; ?>
+
 <div class="card form-wide sms-hub" id="sent">
   <div class="card-head"><h2><?= icon('clock', 16) ?>Sent log</h2></div>
   <div class="sms-log-filters-wrap">
@@ -737,6 +830,19 @@ body.sms-log-modal-open { overflow: hidden; }
     tick();
   }
 
+  document.querySelectorAll('[data-sms-tpl]').forEach(function (form) {
+    var area = form.querySelector('[data-sms-tpl-body]');
+    var counter = form.querySelector('[data-sms-tpl-count]');
+    if (!area || !counter) return;
+    function tplTick() {
+      var n = (area.value || '').length;
+      counter.textContent = String(n);
+      counter.style.color = n > max ? '#b42318' : '';
+    }
+    area.addEventListener('input', tplTick);
+    tplTick();
+  });
+
   var modal = document.getElementById('sms-log-modal');
   var metaEl = document.getElementById('sms-log-modal-meta');
   var bodyEl = document.getElementById('sms-log-modal-body');
@@ -828,12 +934,21 @@ $amountLabel = (string) ($amountVars['amount'] ?? '');
 $amountRef = (string) ($amountVars['ref'] ?? '');
 
 $brand = branding();
+$previewDate = '';
+if ($doc) {
+    $dueRaw = trim((string) ($doc['due_date'] ?? ''));
+    if ($dueRaw !== '' && preg_match('/^\d{4}-\d{2}-\d{2}/', $dueRaw)) {
+        $dueTs = strtotime($dueRaw);
+        $previewDate = $dueTs ? date('d M Y', $dueTs) : $dueRaw;
+    }
+}
 $preview = company_sms_render($kind, [
     'brand' => (string) ($brand['name'] ?? $company['name'] ?? 'Desk'),
     'name' => (string) ($party['name'] ?? 'client'),
     'amount' => $amountLabel,
     'ref' => $amountRef,
-]);
+    'date' => $previewDate,
+], $cid);
 $credits = company_sms_credits($company);
 $phoneDisplay = $phone !== '' && function_exists('phone_format_international')
     ? phone_format_international($phone)
@@ -989,6 +1104,12 @@ layout_start('Send SMS', $user);
         <option value="<?= h($key) ?>" data-href="<?= h($href) ?>" <?= $kind === $key ? 'selected' : '' ?>><?= h($label) ?></option>
       <?php endforeach; ?>
     </select>
+    <?php if (is_desk_admin()): ?>
+      <p class="hint" style="margin:8px 0 0">
+        <a href="<?= h(url('company_sms.php#templates')) ?>">Edit SMS templates</a>
+        - change the wording for your desk (placeholders and Reset to default on the SMS hub).
+      </p>
+    <?php endif; ?>
     <label for="preview" style="margin-top:12px">Message preview</label>
     <textarea id="preview" rows="4" readonly><?= h($preview) ?></textarea>
     <p class="hint"><?= function_exists('mb_strlen') ? mb_strlen($preview) : strlen($preview) ?> / <?= (int) SMS_MAX_LEN ?> characters · 1 credit if sent · includes business name</p>
