@@ -3545,3 +3545,132 @@ document.addEventListener('click', function (e) {
   }, true);
 })();
 
+
+/**
+ * Records column editor (super admin). Reuses the custom-fields editor rows; the up/down arrows
+ * are handled by the shared [data-to-move] handler. X archives saved columns (never deletes).
+ */
+(function recordsColumnEditor() {
+  var list = document.querySelector('[data-rec-list]');
+  if (!list) return;
+  var usual = document.querySelector('[data-rec-add-usual]');
+  var tpl = document.querySelector('[data-rec-template]');
+  var empty = document.querySelector('[data-rec-empty]');
+  var seq = 0;
+
+  function liveRows() {
+    return Array.prototype.filter.call(list.querySelectorAll('[data-rec-row]'), function (row) {
+      return !row.classList.contains('is-archived');
+    });
+  }
+
+  function syncState() {
+    var rows = list.querySelectorAll('[data-rec-row]');
+    if (empty) empty.hidden = rows.length > 0;
+    if (!usual) return;
+    var used = {};
+    liveRows().forEach(function (row) {
+      var inp = row.querySelector('[data-rec-label]');
+      if (inp) used[String(inp.value).trim().toLowerCase()] = true;
+    });
+    Array.prototype.forEach.call(usual.options, function (opt) {
+      if (!opt.value) return;
+      opt.disabled = !!used[String(opt.getAttribute('data-label') || '').toLowerCase()];
+    });
+  }
+
+  function showOptions(row) {
+    var type = row.querySelector('[data-rec-type]');
+    var box = row.querySelector('[data-rec-options]');
+    if (type && box) box.hidden = type.value !== 'dropdown';
+  }
+
+  function addRow(preset) {
+    if (!tpl) return null;
+    seq += 1;
+    var html = tpl.innerHTML.replace(/__T__/g, 'n' + seq);
+    var wrap = document.createElement('div');
+    wrap.innerHTML = html.trim();
+    var row = wrap.firstElementChild;
+    if (!row) return null;
+    list.appendChild(row);
+    if (preset) {
+      var label = row.querySelector('[data-rec-label]');
+      var type = row.querySelector('[data-rec-type]');
+      var opts = row.querySelector('[data-rec-options] textarea');
+      if (label) label.value = preset.label || '';
+      if (type && preset.type) type.value = preset.type;
+      if (opts) opts.value = preset.options || '';
+    }
+    showOptions(row);
+    syncState();
+    var focus = row.querySelector('[data-rec-label]');
+    if (focus) focus.focus();
+    return row;
+  }
+
+  function setArchived(row, on) {
+    row.classList.toggle('is-archived', on);
+    var flag = row.querySelector('[data-rec-archived]');
+    if (flag) flag.value = on ? '1' : '0';
+    var restore = row.querySelector('[data-rec-restore]');
+    if (restore) restore.hidden = !on;
+  }
+
+  if (usual) {
+    usual.addEventListener('change', function () {
+      var opt = usual.options[usual.selectedIndex];
+      if (!opt || !opt.value) return;
+      addRow({
+        label: opt.getAttribute('data-label') || '',
+        type: opt.getAttribute('data-type') || 'text',
+        options: opt.getAttribute('data-options') || ''
+      });
+      usual.value = '';
+    });
+  }
+
+  var custom = document.querySelector('[data-rec-add-custom]');
+  if (custom) {
+    custom.addEventListener('click', function (e) {
+      e.preventDefault();
+      addRow(null);
+    });
+  }
+
+  list.addEventListener('change', function (e) {
+    var row = e.target.closest && e.target.closest('[data-rec-row]');
+    if (row && e.target.matches('[data-rec-type]')) showOptions(row);
+  });
+  list.addEventListener('input', function (e) {
+    if (e.target.matches && e.target.matches('[data-rec-label]')) syncState();
+  });
+
+  list.addEventListener('click', function (e) {
+    var arch = e.target.closest('[data-rec-archive]');
+    if (arch) {
+      e.preventDefault();
+      var row = arch.closest('[data-rec-row]');
+      if (!row) return;
+      if (row.hasAttribute('data-rec-new')) {
+        row.remove();
+      } else {
+        var name = (row.querySelector('[data-rec-label]') || {}).value || 'this column';
+        var msg = 'Archive "' + name + '"? It leaves the table and the forms. Saved data is kept and comes back if you restore the column.';
+        if (!window.confirm(msg)) return;
+        setArchived(row, true);
+      }
+      syncState();
+      return;
+    }
+    var rest = e.target.closest('[data-rec-restore]');
+    if (rest) {
+      e.preventDefault();
+      var r = rest.closest('[data-rec-row]');
+      if (r) setArchived(r, false);
+      syncState();
+    }
+  });
+
+  syncState();
+})();

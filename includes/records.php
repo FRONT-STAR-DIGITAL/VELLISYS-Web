@@ -241,7 +241,7 @@ function records_fields_save(int $companyId, array $posted): array
                 return ['ok' => false, 'error' => 'Dropdown "' . $label . '" needs at least two options.'];
             }
         }
-        $required = !empty($p['required']) ? 1 : 0;
+        $required = array_key_exists('required', $p) ? (!empty($p['required']) ? 1 : 0) : (int) $f['required'];
         $order = isset($p['sort_order']) ? max(-9999, min(9999, (int) $p['sort_order'])) : (int) $f['sort_order'];
         if ($status !== 'archived') {
             $live++;
@@ -866,4 +866,179 @@ function records_href(array $extra = []): string
 {
     $extra = array_filter($extra, static fn ($v): bool => $v !== '' && $v !== null && $v !== []);
     return url('records.php' . ($extra ? '?' . http_build_query($extra) : ''));
+}
+
+/* ── Column editor (super admin): usual choices and one-save apply ── */
+
+/** @return array<string,array{label:string,type:string,options:list<string>}> */
+function records_usual_fields(): array
+{
+    return [
+        'name' => ['label' => 'Name', 'type' => 'text', 'options' => []],
+        'phone' => ['label' => 'Phone / Tel', 'type' => 'phone', 'options' => []],
+        'email' => ['label' => 'Email', 'type' => 'email', 'options' => []],
+        'date' => ['label' => 'Date', 'type' => 'date', 'options' => []],
+        'remarks' => ['label' => 'Remarks', 'type' => 'longtext', 'options' => []],
+        'address' => ['label' => 'Address', 'type' => 'text', 'options' => []],
+        'amount' => ['label' => 'Amount', 'type' => 'number', 'options' => []],
+        'status' => ['label' => 'Status', 'type' => 'dropdown', 'options' => ['Open', 'In progress', 'Done']],
+    ];
+}
+
+/**
+ * Read the editor post: rows in the order the admin left them.
+ * Row token is the column id for saved columns, or "n<digits>" for new ones.
+ * "archived" wins over "vis" (shown / hidden from the table).
+ *
+ * @return array{order:list<string>,rows:array<string,array<string,mixed>>}
+ */
+function records_columns_parse_post(array $post): array
+{
+    $order = [];
+    $rows = [];
+    $cols = is_array($post['col'] ?? null) ? $post['col'] : [];
+    foreach ((array) ($post['col_order'] ?? []) as $tok) {
+        $tok = (string) $tok;
+        if (!preg_match('/^(\d+|n\d+)$/', $tok) || isset($rows[$tok]) || !is_array($cols[$tok] ?? null)) {
+            continue;
+        }
+        $c = $cols[$tok];
+        $status = !empty($c['archived']) ? 'archived' : (((string) ($c['vis'] ?? '')) === 'hidden' ? 'hidden' : 'active');
+        $rows[$tok] = [
+            'id' => ctype_digit($tok) ? (int) $tok : 0,
+            'label' => records_clean_label((string) ($c['label'] ?? '')),
+            'type' => (string) ($c['type'] ?? 'text'),
+            'options' => is_string($c['options'] ?? null) ? $c['options'] : '',
+            'required' => !empty($c['required']),
+            'status' => $status,
+        ];
+        $order[] = $tok;
+    }
+    return ['order' => $order, 'rows' => $rows];
+}
+
+/**
+ * Check a parsed editor post against the columns already saved. Nothing is written here.
+ *
+ * @param list<array> $current rows from records_fields(..., all statuses)
+ */
+function records_columns_check(array $parsed, array $current): string
+{
+    $currentById = [];
+    foreach ($current as $f) {
+        $currentById[(int) $f['id']] = $f;
+    }
+    $live = 0;
+    $total = count($current);
+    $seen = [];
+    foreach ($parsed['rows'] as $row) {
+        if ($row['id'] > 0) {
+            if (!isset($currentById[$row['id']])) {
+                return 'A column on this page no longer exists. Reload and try again.';
+            }
+            $seen[$row['id']] = true;
+            if ($row['label'] === '') {
+                return 'Every column needs a name.';
+            }
+            if ($row['status'] !== 'archived') {
+                $live++;
+            }
+            continue;
+        }
+        if ($row['status'] === 'archived') {
+            continue;
+        }
+        if ($row['label'] === '') {
+            return 'Name every new column, or remove the empty row.';
+        }
+        if (!isset(records_field_types()[$row['type']])) {
+            return 'Pick a type for "' . $row['label'] . '".';
+        }
+        if ($row['type'] === 'dropdown' && count(records_parse_options($row['options'])) < 2) {
+            return 'Dropdown "' . $row['label'] . '" needs at least two options, one per line.';
+        }
+        $live++;
+        $total++;
+    }
+    foreach ($currentById as $id => $f) {
+        if (!isset($seen[$id]) && ($f['status'] ?? '') !== 'archived') {
+            $live++;
+        }
+    }
+    if ($live > RECORDS_MAX_ACTIVE_FIELDS) {
+        return 'Up to ' . RECORDS_MAX_ACTIVE_FIELDS . ' columns can be in use. Archive some first.';
+    }
+    if ($total > RECORDS_MAX_TOTAL_FIELDS) {
+        return 'A company can have ' . RECORDS_MAX_TOTAL_FIELDS . ' columns including archived ones.';
+    }
+    return '';
+}
+
+/**
+ * Save the whole column editor: edits, new columns, archive/restore and order in one go.
+ * Columns are never deleted; X archives.
+ *
+ * @return array{ok:bool,error?:string}
+ */
+function records_columns_apply(int $companyId, array $post): array
+{
+    $parsed = records_columns_parse_post($post);
+    if (!$parsed['order']) {
+        return ['ok' => false, 'error' => 'There are no columns to save.'];
+    }
+    $current = records_fields($companyId, ['active', 'hidden', 'archived']);
+    $err = records_columns_check($parsed, $current);
+    if ($err !== '') {
+        return ['ok' => false, 'error' => $err];
+    }
+    $existing = [];
+    foreach ($parsed['order'] as $pos => $tok) {
+        $row = $parsed['rows'][$tok];
+        if ($row['id'] > 0) {
+            $entry = [
+                'label' => $row['label'],
+                'required' => $row['required'],
+                'sort_order' => ($pos + 1) * 10,
+                'status' => $row['status'],
+            ];
+            $field = null;
+            foreach ($current as $f) {
+                if ((int) $f['id'] === $row['id']) {
+                    $field = $f;
+                }
+            }
+            if ($field && $field['type'] === 'dropdown') {
+                $entry['options'] = $row['options'];
+            }
+            $existing[$row['id']] = $entry;
+        }
+    }
+    $saved = records_fields_save($companyId, $existing);
+    if (empty($saved['ok'])) {
+        return $saved;
+    }
+    $finalIds = [];
+    foreach ($parsed['order'] as $tok) {
+        $row = $parsed['rows'][$tok];
+        if ($row['id'] > 0) {
+            $finalIds[] = $row['id'];
+            continue;
+        }
+        if ($row['status'] === 'archived') {
+            continue;
+        }
+        $added = records_field_add($companyId, $row['label'], $row['type'], $row['options'], $row['required']);
+        if (empty($added['ok'])) {
+            return ['ok' => false, 'error' => (string) ($added['error'] ?? 'Could not add a column.') . ' Other changes were saved.'];
+        }
+        $newId = (int) $added['id'];
+        if ($row['status'] === 'hidden') {
+            db_exec('UPDATE company_record_fields SET status = ? WHERE id = ? AND company_id = ?', 'sii', ['hidden', $newId, $companyId]);
+        }
+        $finalIds[] = $newId;
+    }
+    foreach ($finalIds as $i => $fid) {
+        db_exec('UPDATE company_record_fields SET sort_order = ? WHERE id = ? AND company_id = ?', 'iii', [($i + 1) * 10, $fid, $companyId]);
+    }
+    return ['ok' => true];
 }

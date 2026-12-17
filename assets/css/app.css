@@ -8909,3 +8909,47 @@ body.sms-log-modal-open { overflow: hidden; }
     grid-template-columns: repeat(5, minmax(0, 1fr));
   }
 }
+
+/* Records column editor (extends the custom-fields editor rows) */
+.rec-columns-box { margin-top: 0; }
+.rec-columns-box .to-order-list { display: grid; gap: 8px; margin: 10px 0 12px; }
+.rec-col-row input, .rec-col-row select, .rec-col-row textarea { min-width: 0; max-width: 100%; box-sizing: border-box; }
+.rec-col-row select[disabled] { opacity: .75; }
+.rec-col-extra {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 18px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--line);
+}
+.rec-col-extra .check { margin: 0; }
+.rec-vis { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; }
+.rec-vis select { width: auto; min-width: 6.5rem; }
+.rec-col-options { flex: 1 1 100%; }
+.rec-col-options label { display: block; font-size: 13px; }
+.rec-col-options textarea { width: 100%; margin-top: 4px; }
+.rec-archived-tag { display: none; }
+.rec-col-row.is-archived { background: var(--paper); border-style: dashed; }
+.rec-col-row.is-archived > input[data-rec-label],
+.rec-col-row.is-archived .rec-vis,
+.rec-col-row.is-archived .check,
+.rec-col-row.is-archived .rec-col-options { opacity: .55; }
+.rec-col-row.is-archived .rec-archived-tag { display: inline; }
+.rec-col-row.is-archived [data-rec-archive] { display: none; }
+.rec-col-row .rec-restore { white-space: nowrap; }
+.rec-col-row .to-order-btn, .rec-col-row .rec-archive { min-width: 36px; min-height: 32px; }
+.rec-columns-box .to-order-add { gap: 10px; }
+.rec-columns-box .to-order-add select { min-width: 12rem; }
+@media (max-width: 640px) {
+  .rec-col-row .to-order-btn, .rec-col-row .rec-archive, .rec-col-row .rec-restore { min-width: 44px; min-height: 40px; }
+  .rec-columns-box .to-order-add { flex-direction: column; align-items: stretch; }
+  .rec-columns-box .to-order-add select, .rec-columns-box .to-order-add .btn { width: 100%; max-width: none; }
+  .rec-col-row .rec-restore { grid-column: 3; }
+}
+@media (min-width: 900px) {
+  .records-columns-form .rec-columns-box { max-width: 880px; }
+}
+.records-module .check { margin: 0; }
+.rec-columns-box [hidden], .rec-col-row [hidden] { display: none !important; }

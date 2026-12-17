@@ -31,6 +31,8 @@ $admin = $src('admin_company_records.php');
 $dash = $src('dashboard.php');
 $css = $src('assets/css/app.css');
 $boot = $src('includes/bootstrap.php');
+$adminUi = $src('includes/records_admin_ui.php');
+$js = $src('assets/js/app.js');
 
 /* Schema */
 $check(preg_match("/folio_schema_stamp\\(\\): string\\s*\\{\\s*return '(9[89])';/", $migrate) === 1, 'schema stamp 98 or later');
@@ -166,11 +168,77 @@ $check(preg_match('/records-actions-head,\s*\.records-table td\.records-row-acti
 
 /* Admin builder */
 $check(str_contains($admin, 'require_platform()') && str_contains($admin, 'csrf_check()'), 'admin builder is super admin only with CSRF');
-$check(str_contains($admin, 'records_company_flags_save') && str_contains($admin, 'records_field_add') && str_contains($admin, 'records_fields_save'), 'admin can toggle, add and edit columns');
-$check(str_contains($src('admin_company.php'), 'admin_company_records.php?id='), 'company page links to the Records builder');
+$check(str_contains($admin, 'records_columns_apply') && str_contains($admin, 'render_records_columns_editor'), 'builder saves through the column editor');
+$check(!str_contains($admin, 'records_company_flags_save'), 'toggle is no longer on the builder page');
+$companyPage = $src('admin_company.php');
+$check(str_contains($companyPage, 'render_company_records_module($company)') && str_contains($companyPage, 'records_company_flags_save'), 'Records toggle lives in the Modules section and saves with the company form');
+$check(strpos($companyPage, 'render_company_modules_fields($company)') < strpos($companyPage, 'render_company_records_module($company)'), 'Records controls sit right after the other module toggles');
+$check(!preg_match('/<div class="actions">\s*<a class="btn ghost" href="<\?= h\(url\(\'admin_company_records\.php/', $companyPage), 'no Records button in the page header');
 
 /* Column safety */
 $check(str_contains($recLib, 'RECORDS_MAX_ACTIVE_FIELDS') && str_contains($recLib, "'archived'"), 'column limit and archive exist');
+
+/* Column editor: same rows as the custom-fields editor */
+$check(str_contains($boot, 'records_admin_ui.php'), 'bootstrap loads the editor markup');
+foreach (['to-order-row', 'data-to-order-row', 'data-to-move="-1"', 'data-to-move="1"', 'to-order-list', 'data-to-order="records"', 'to-order-add', 'client-fields-box'] as $needle) {
+    $check(str_contains($adminUi, $needle), "editor reuses custom-fields markup: $needle");
+}
+$check(str_contains($adminUi, 'Add usual field...') && str_contains($adminUi, 'Add custom column') && str_contains($adminUi, 'data-rec-add-usual'), 'Add usual field dropdown and Add custom column');
+$check(str_contains($adminUi, 'aria-label="<?= $isNew ? \'Remove column\' : \'Archive column\' ?>"') && str_contains($adminUi, '[required]') && str_contains($adminUi, '[vis]'), 'X is labelled; required and table visibility per row');
+$check(str_contains($adminUi, 'disabled data-rec-type'), 'saved columns show their type but cannot change it');
+$check(str_contains($js, 'recordsColumnEditor') && str_contains($js, 'window.confirm(') && str_contains($js, "setArchived(row, true)"), 'X asks to confirm and archives saved columns');
+$check(!str_contains($js, "removeTo.closest('[data-rec"), 'editor X is not the delete handler');
+$check(!str_contains($adminUi . $admin, 'DELETE FROM'), 'editor never deletes columns');
+$check(str_contains($css, '.rec-col-row') && str_contains($css, '@media (max-width: 640px)') && str_contains($css, '.rec-col-extra'), 'editor CSS for desktop and mobile');
+
+$usual = records_usual_fields();
+foreach (['Name', 'Phone / Tel', 'Email', 'Date', 'Remarks', 'Address', 'Amount', 'Status'] as $lab) {
+    $check(in_array($lab, array_column($usual, 'label'), true), "usual field: $lab");
+}
+foreach ($usual as $u) {
+    $check(isset(records_field_types()[$u['type']]), 'usual field type is a real column type: ' . $u['label']);
+}
+$check(count($usual['status']['options']) >= 2, 'usual Status dropdown has options');
+
+$post = [
+    'col_order' => ['12', 'n1', '7', 'bad', 'n2', '12'],
+    'col' => [
+        '12' => ['label' => ' Name ', 'required' => '1', 'vis' => 'active', 'archived' => '0'],
+        'n1' => ['label' => 'Notes', 'type' => 'longtext', 'vis' => 'hidden', 'archived' => '0'],
+        '7' => ['label' => 'Old', 'archived' => '1', 'vis' => 'active'],
+        'n2' => ['label' => 'Pick', 'type' => 'dropdown', 'options' => "A\nB", 'archived' => '0'],
+    ],
+];
+$p = records_columns_parse_post($post);
+$check($p['order'] === ['12', 'n1', '7', 'n2'], 'editor order follows the page, bad and repeated rows dropped');
+$check($p['rows']['12']['id'] === 12 && $p['rows']['12']['label'] === 'Name' && $p['rows']['12']['required'] === true, 'saved column row parsed');
+$check($p['rows']['n1']['id'] === 0 && $p['rows']['n1']['status'] === 'hidden' && $p['rows']['n1']['type'] === 'longtext', 'new hidden column parsed');
+$check($p['rows']['7']['status'] === 'archived', 'X (archived flag) becomes archived, not deleted');
+$cur = [
+    ['id' => 12, 'type' => 'text', 'status' => 'active'],
+    ['id' => 7, 'type' => 'text', 'status' => 'active'],
+];
+$check(records_columns_check($p, $cur) === '', 'valid editor post passes');
+$bad = $p; $bad['rows']['n2']['options'] = 'Only one';
+$check(str_contains(records_columns_check($bad, $cur), 'two options'), 'new dropdown needs two options');
+$bad = $p; $bad['rows']['n1']['label'] = '';
+$check(str_contains(records_columns_check($bad, $cur), 'Name every new column'), 'new column needs a name');
+$bad = $p; $bad['rows']['n1']['type'] = 'weird';
+$check(str_contains(records_columns_check($bad, $cur), 'Pick a type'), 'new column needs a real type');
+$bad = $p; $bad['rows']['99'] = ['id' => 99, 'label' => 'x', 'type' => 'text', 'options' => '', 'required' => false, 'status' => 'active']; $bad['order'][] = '99';
+$check(str_contains(records_columns_check($bad, $cur), 'no longer exists'), 'unknown saved column is rejected');
+$many = ['order' => [], 'rows' => []];
+for ($i = 1; $i <= RECORDS_MAX_ACTIVE_FIELDS; $i++) {
+    $many['order'][] = 'n' . $i;
+    $many['rows']['n' . $i] = ['id' => 0, 'label' => 'C' . $i, 'type' => 'text', 'options' => '', 'required' => false, 'status' => 'active'];
+}
+$check(records_columns_check($many, []) === '', 'exactly the column limit is allowed');
+$many['order'][] = 'n99';
+$many['rows']['n99'] = ['id' => 0, 'label' => 'One more', 'type' => 'text', 'options' => '', 'required' => false, 'status' => 'active'];
+$check(str_contains(records_columns_check($many, []), 'Archive some first'), 'column limit enforced');
+$many['rows']['n99']['status'] = 'archived';
+$check(records_columns_check($many, []) === '', 'archived new rows do not count');
+$check(str_contains($recLib, "array_key_exists('required', \$p)"), 'unposted columns keep their required flag');
 $check(!str_contains($recLib, 'DELETE FROM company_record_fields'), 'columns are never deleted (old data is kept)');
 $check(str_contains($recLib, 'array_merge($existing[\'values\'], $data)'), 'editing keeps values of hidden/archived columns');
 
