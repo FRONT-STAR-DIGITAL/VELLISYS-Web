@@ -22,7 +22,7 @@ Open the **landing page** at the site root. Companies **register**. A Vellisys s
 **Vellisys super admin** (companies and website sign-ups)
 
 - Email: `admin@vellisys.ug`
-- Password: `vellisys-admin-2026`
+- Password: the local default is in `platform_admin_password()` (`includes/helpers.php`) and is only used when the account is first created. On a live desk set `FOLIO_PLATFORM_ADMIN_PASSWORD` before the first start and change it after signing in. Deploys never overwrite it.
 
 **Demo company desk** (Ofagros Limited)
 

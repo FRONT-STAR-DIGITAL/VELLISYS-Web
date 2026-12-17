@@ -18,6 +18,20 @@ function folio_is_live_host(): bool
         || str_ends_with($host, '.vellisys.com');
 }
 
+/** True only for a developer machine (or when FOLIO_SHOW_DEMO_KEYS=1). Never trusts a live host. */
+function folio_is_local_dev_host(): bool
+{
+    if (folio_is_live_host()) {
+        return false;
+    }
+    if (in_array(strtolower((string) (getenv('FOLIO_SHOW_DEMO_KEYS') ?: '')), ['1', 'true', 'yes'], true)) {
+        return true;
+    }
+    $host = folio_http_host();
+    return $host === 'localhost' || $host === '127.0.0.1' || $host === '[::1]'
+        || str_ends_with($host, '.localhost') || str_ends_with($host, '.test') || str_ends_with($host, '.local');
+}
+
 function folio_request_is_https(): bool
 {
     if (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') {

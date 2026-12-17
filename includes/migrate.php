@@ -3313,16 +3313,21 @@ function folio_migrate_trust_clients(mysqli $db): void
 function folio_ensure_platform_admin(mysqli $db): void
 {
     $email = 'admin@vellisys.ug';
-    $hash = password_hash('vellisys-admin-2026', PASSWORD_DEFAULT);
     $found = $db->query("SELECT id FROM users WHERE email = '" . $db->real_escape_string($email) . "' LIMIT 1");
     if ($found && $found->num_rows > 0) {
+        // Never touch an existing password: a deploy must not undo the one Mark chose.
         $id = (int) $found->fetch_assoc()['id'];
-        $stmt = $db->prepare('UPDATE users SET name = ?, password_hash = ?, role = ?, company_id = NULL WHERE id = ?');
+        $stmt = $db->prepare('UPDATE users SET name = ?, role = ?, company_id = NULL WHERE id = ?');
         $n = 'Vellisys Admin';
         $role = 'platform';
-        $stmt->bind_param('sssi', $n, $hash, $role, $id);
+        $stmt->bind_param('ssi', $n, $role, $id);
         $stmt->execute();
     } else {
+        $initial = (string) (getenv('FOLIO_PLATFORM_ADMIN_PASSWORD') ?: '');
+        if (strlen($initial) < 8) {
+            $initial = platform_admin_password();
+        }
+        $hash = password_hash($initial, PASSWORD_DEFAULT);
         $stmt = $db->prepare('INSERT INTO users (name, email, password_hash, role, company_id) VALUES (?,?,?,?,NULL)');
         $n = 'Vellisys Admin';
         $role = 'platform';

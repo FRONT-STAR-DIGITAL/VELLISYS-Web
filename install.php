@@ -18,6 +18,15 @@ $name = $db->real_escape_string($cfg['name']);
 $db->query("CREATE DATABASE IF NOT EXISTS `$name` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
 $db->select_db($cfg['name']);
 
+$hasUsers = $db->query("SHOW TABLES LIKE 'users'");
+if ($hasUsers && $hasUsers->num_rows > 0) {
+    $userRows = $db->query('SELECT COUNT(*) c FROM users');
+    if ($userRows && (int) ($userRows->fetch_assoc()['c'] ?? 0) > 0) {
+        http_response_code(404);
+        exit('Installer is disabled: this database already has users.');
+    }
+}
+
 $sql = file_get_contents(ROOT_PATH . '/sql/schema.sql');
 foreach (array_filter(array_map('trim', explode(';', $sql))) as $stmt) {
     if ($stmt === '' || str_starts_with($stmt, '--')) {

@@ -58,7 +58,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 $adminEmail = platform_admin_email();
 $adminPass = platform_admin_password();
-$showDemoKeys = !folio_is_live_host();
+$showDemoKeys = folio_is_local_dev_host();
 $loginHelpTel = '+256779971024';
 $loginHelpDisplay = '+256 779 971 024';
 $loginHelpWa = 'https://wa.me/256779971024';

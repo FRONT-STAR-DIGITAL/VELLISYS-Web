@@ -1,8 +1,7 @@
 -- Vellisys Hostinger import (schema version 32)
 -- phpMyAdmin: select database u454222977_Vell, then Import this file.
 -- There is no CREATE DATABASE and no .env file.
--- After import sign in as admin@vellisys.ug / vellisys-admin-2026
--- or the demo desk accounts@ofagros.org / folio2026
+-- After import sign in with the accounts that were in the dump, then change every password.
 
 /*M!999999\- enable the sandbox mode */ 
 -- MariaDB dump 10.19  Distrib 10.11.14-MariaDB, for debian-linux-gnu (x86_64)
