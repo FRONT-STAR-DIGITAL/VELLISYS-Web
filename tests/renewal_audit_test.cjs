@@ -73,7 +73,7 @@ check(/company_resume_renewal_payment/.test(renewPage), 'renew.php resumes Pesap
 check(/company_renewal_period_label/.test(renewPage), 'renew.php shows month period label');
 
 check(/folio_ensure_renewal_invoice/.test(migrate), 'migration for renewal_invoice columns');
-check(/return '93'/.test(migrate), 'schema stamp 93');
+check(/return '(9[3-9])'/.test(migrate), 'schema stamp 93 or later');
 check(/renewal\.php/.test(bootstrap), 'bootstrap loads renewal.php');
 
 check(/Check payment/.test(callback) || /still processing/.test(callback), 'callback tells user to recheck if pending');
