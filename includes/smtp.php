@@ -166,16 +166,29 @@ function render_password_toggle_field(string $id, string $name, string $placehol
     <?php
 }
 
+/**
+ * Key for company mailbox passwords stored in the database. New values use FOLIO_MAIL_SECRET (marked v2:).
+ * Rows saved before that keep opening with the old built-in key, used for reading only, until they are re-saved.
+ */
+function mail_secret_key(bool $legacy = false): string
+{
+    $env = (string) (mail_config()['secret'] ?? '');
+    if (!$legacy && strlen($env) >= 16) {
+        return hash('sha256', $env, true);
+    }
+    return hash('sha256', 'vellisys-hostinger-mail-2026', true);
+}
+
 function mail_encrypt_secret(string $plain, ?string $provider = null): string
 {
     $plain = mail_normalize_secret($plain, $provider);
     if ($plain === '') {
         return '';
     }
-    $key = hash('sha256', (string) (mail_config()['secret'] ?? 'vellisys'), true);
+    $strong = mail_secret_key() !== mail_secret_key(true);
     $iv = random_bytes(16);
-    $raw = openssl_encrypt($plain, 'AES-256-CBC', $key, OPENSSL_RAW_DATA, $iv);
-    return $raw === false ? '' : base64_encode($iv . $raw);
+    $raw = openssl_encrypt($plain, 'AES-256-CBC', mail_secret_key(), OPENSSL_RAW_DATA, $iv);
+    return $raw === false ? '' : ($strong ? 'v2:' : '') . base64_encode($iv . $raw);
 }
 
 function mail_decrypt_secret(string $stored, ?string $provider = null): string
@@ -183,12 +196,17 @@ function mail_decrypt_secret(string $stored, ?string $provider = null): string
     if ($stored === '') {
         return '';
     }
+    $legacyKey = true;
+    if (str_starts_with($stored, 'v2:')) {
+        $legacyKey = false;
+        $stored = substr($stored, 3);
+    }
     $bin = base64_decode($stored, true);
     if ($bin === false || strlen($bin) < 17) {
         // Legacy plaintext (should be rare).
         return mail_normalize_secret($stored, $provider);
     }
-    $key = hash('sha256', (string) (mail_config()['secret'] ?? 'vellisys'), true);
+    $key = mail_secret_key($legacyKey);
     $iv = substr($bin, 0, 16);
     $raw = substr($bin, 16);
     $plain = openssl_decrypt($raw, 'AES-256-CBC', $key, OPENSSL_RAW_DATA, $iv);

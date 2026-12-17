@@ -64,6 +64,20 @@ FOLIO_REDIS_PASS=ChooseAStrongRedisPassword789!
 `FOLIO_REDIS_PASS` protects the Redis container on the Docker network (short app cache).  
 Logins stay in MySQL - Redis is optional cache only. If Redis is unhealthy, the desk still works with file cache.
 
+Secrets the app reads from the environment only (no built-in values - set all of them before deploying, values are yours):
+
+```env
+PESAPAL_CONSUMER_KEY=
+PESAPAL_CONSUMER_SECRET=
+FOLIO_SMTP_PASS=
+FOLIO_MAIL_SECRET=
+FOLIO_AUTH_SECRET=
+FOLIO_APP_SECRET=
+FOLIO_VAULT_KEY=
+```
+
+Use long random values (16+ characters) for `FOLIO_MAIL_SECRET`, `FOLIO_AUTH_SECRET`, `FOLIO_APP_SECRET` and `FOLIO_VAULT_KEY`. Older share links, sign-ins, vault entries and saved mailbox passwords keep working after you set them. While any is missing, the super admin sees a "Security setup" banner listing the names. Online payment stays off until the two Pesapal values are set.
+
 Optional (only if you want to override platform mail from env):
 
 ```env
