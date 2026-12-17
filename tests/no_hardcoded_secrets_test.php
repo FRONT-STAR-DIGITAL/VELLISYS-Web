@@ -61,6 +61,9 @@ $check(str_contains($pe, '!pesapal_configured()') && str_contains($pe, 'not swit
 $check(str_contains($pe, 'function pesapal_configured') && preg_match('/function order_hosted_pay_url.*?pesapal_configured\(\)/s', $pe) === 1, 'no hosted payment link is offered while keys are missing');
 $check(str_contains((string) file_get_contents($root . '/includes/renewal.php'), 'pesapal_configured()'), 'renewal resume does not reuse an old payment link while keys are missing');
 
+$tokFn = substr($pe, (int) strpos($pe, 'function pesapal_token'), 600);
+$check(strpos($tokFn, 'pesapal_configured()') !== false && strpos($tokFn, 'pesapal_configured()') < strpos($tokFn, 'pesapal_token.json'), 'a cached token is never used while keys are missing');
+
 /* Warnings list. */
 define('ROOT_PATH', $root);
 require_once $root . '/includes/helpers.php';
