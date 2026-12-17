@@ -2,6 +2,15 @@
 declare(strict_types=1);
 require __DIR__ . '/includes/bootstrap.php';
 $user = require_member();
+if (function_exists('company_records_only') && company_records_only()) {
+    if (user_can_records('view')) {
+        redirect('records.php');
+    }
+    layout_start('Records', $user);
+    echo '<div class="card pad-form"><h2>Records</h2><p class="lede">Your login cannot open Records yet. Ask your company admin to give you access.</p></div>';
+    layout_end();
+    return;
+}
 $brand = branding();
 $homeCcy = default_currency();
 $canQuote = user_can_kind('quotation');

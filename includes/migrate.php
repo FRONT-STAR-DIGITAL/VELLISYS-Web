@@ -56,7 +56,7 @@ function db_has_column(mysqli $db, string $table, string $column, bool $refresh 
 /** Bump when folio_ensure_* / migrate paths change so one request re-runs schema ensures after deploy. */
 function folio_schema_stamp(): string
 {
-    return '97';
+    return '98';
 }
 
 /** Wholesale price list: stock.wholesale_price + parties.price_list (module-gated). */
@@ -213,6 +213,53 @@ function folio_ensure_company_sms_credits(mysqli $db): void
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
     folio_ensure_company_sms_schedules($db);
     folio_ensure_company_sms_templates($db);
+}
+
+/**
+ * Records module: plain custom-column record keeping (off by default per company).
+ * companies.records_enabled / records_only, company_record_fields (columns), company_records (rows).
+ */
+function folio_ensure_company_records(mysqli $db): void
+{
+    static $ready = false;
+    if ($ready) {
+        return;
+    }
+    $ready = true;
+    foreach (['records_enabled', 'records_only'] as $col) {
+        if (!db_has_column($db, 'companies', $col)) {
+            @$db->query('ALTER TABLE companies ADD COLUMN ' . $col . ' TINYINT(1) NOT NULL DEFAULT 0');
+            db_has_column($db, 'companies', $col, true);
+        }
+    }
+    @$db->query("CREATE TABLE IF NOT EXISTS company_record_fields (
+      id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+      company_id INT UNSIGNED NOT NULL DEFAULT 0,
+      field_key VARCHAR(24) NOT NULL DEFAULT '',
+      label VARCHAR(80) NOT NULL DEFAULT '',
+      type VARCHAR(20) NOT NULL DEFAULT 'text',
+      options TEXT NULL,
+      required TINYINT(1) NOT NULL DEFAULT 0,
+      sort_order INT NOT NULL DEFAULT 0,
+      status VARCHAR(12) NOT NULL DEFAULT 'active',
+      created_at DATETIME NOT NULL,
+      updated_at DATETIME NOT NULL,
+      UNIQUE KEY company_record_fields_key (company_id, field_key),
+      KEY company_record_fields_company (company_id, sort_order)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    @$db->query("CREATE TABLE IF NOT EXISTS company_records (
+      id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+      company_id INT UNSIGNED NOT NULL DEFAULT 0,
+      branch_id INT UNSIGNED NULL,
+      data MEDIUMTEXT NULL,
+      search_text TEXT NULL,
+      created_by INT UNSIGNED NOT NULL DEFAULT 0,
+      updated_by INT UNSIGNED NOT NULL DEFAULT 0,
+      created_at DATETIME NOT NULL,
+      updated_at DATETIME NOT NULL,
+      KEY company_records_company (company_id, id),
+      KEY company_records_branch (company_id, branch_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
 }
 
 /** Per-invoice auto SMS reminders from Debtors → Send SMS. */
@@ -2133,6 +2180,7 @@ function folio_migrate(mysqli $db): void
     folio_ensure_sms_expired_notice($db);
     folio_ensure_renewal_invoice($db);
     folio_ensure_wholesale_prices($db);
+    folio_ensure_company_records($db);
 
     $tables = $db->query("SHOW TABLES LIKE 'users'");
     if (!$tables || $tables->num_rows === 0) {

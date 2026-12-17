@@ -44,7 +44,7 @@ $check(str_contains($smsSrc, 'function company_sms_prepare_party_message'), 'pre
 $check(str_contains($smsSrc, 'string $customBody = \'\''), 'send_manual accepts custom body');
 $check(str_contains($scheduleSrc, 'message_body'), 'schedules can store typed message');
 $check(str_contains($migrateSrc, "message_body VARCHAR(200)"), 'migrate adds message_body column');
-$check(preg_match("/folio_schema_stamp\\(\\): string\\s*\\{\\s*return '97';/", $migrateSrc) === 1, 'schema stamp 97');
+$check(preg_match("/folio_schema_stamp\\(\\): string\\s*\\{\\s*return '(9[789])';/", $migrateSrc) === 1, 'schema stamp 97 or later');
 $check(
     str_contains($scheduleSrc, 'SET message_body=')
     && str_contains($scheduleSrc, 'One-shot typed body'),

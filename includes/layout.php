@@ -273,15 +273,20 @@ function layout_start(string $title, array $user, array $opts = []): void
         redirect('dashboard.php');
     }
     // Grouped desk nav: work → books → accounts → ops → insights → support → account.
-    $work = [['dashboard.php', 'Desk', 'desk']];
-    if (function_exists('company_stock_enabled') && company_stock_enabled()) {
+    $recordsOn = function_exists('company_records_enabled') && company_records_enabled();
+    $recordsOnly = $recordsOn && company_records_only();
+    $work = $recordsOnly ? [['records.php', 'Records', 'file']] : [['dashboard.php', 'Desk', 'desk']];
+    if ($recordsOn && !$recordsOnly) {
+        $work[] = ['records.php', 'Records', 'file'];
+    }
+    if (!$recordsOnly && function_exists('company_stock_enabled') && company_stock_enabled()) {
         $work[] = ['sale.php', 'Sale', 'cart'];
         if (!function_exists('stock_can_buy') || stock_can_buy()) {
             $work[] = ['purchases.php', 'Purchases', 'expense'];
         }
     }
-    $books = desk_kind_nav_items();
-    if (function_exists('company_stock_enabled') && company_stock_enabled()) {
+    $books = $recordsOnly ? [] : desk_kind_nav_items();
+    if (!$recordsOnly && function_exists('company_stock_enabled') && company_stock_enabled()) {
         $books[] = ['stock.php', 'Stock', 'package'];
     }
     $ops = [];
@@ -303,7 +308,7 @@ function layout_start(string $title, array $user, array $opts = []): void
     $navGroups = filter_nav_groups([
         ['label' => 'Work', 'items' => $work],
         ['label' => 'Books', 'items' => $books],
-        ['label' => 'Accounts', 'items' => array_values(array_filter([
+        ['label' => 'Accounts', 'items' => $recordsOnly ? [] : array_values(array_filter([
             ['clients.php', 'Clients', 'building'],
             (!function_exists('company_has_module') || company_has_module('credit'))
                 ? ['debtors.php', 'Debtors', 'clients']
@@ -787,6 +792,26 @@ function render_app_tabbar(): void
     $here = basename($_SERVER['SCRIPT_NAME'] ?? '');
     $kind = (string) ($_GET['kind'] ?? '');
     $reportsHref = function_exists('user_can_open') && user_can_open('reports.php') ? 'reports.php' : 'debtors.php';
+    if (function_exists('company_records_only') && company_records_only()) {
+        $canNew = function_exists('user_can_records') && user_can_records('create');
+        ?>
+<nav class="app-tabbar app-tabbar-records" aria-label="App" data-app-tabbar>
+  <a class="app-tab<?= $here === 'records.php' ? ' is-on' : '' ?>" href="<?= h(url('records.php')) ?>">
+    <?= icon('file', 22) ?><span>Records</span>
+  </a>
+  <?php if ($canNew): ?>
+  <a class="app-tab app-tab-create" href="<?= h(url('records.php?new=1')) ?>" aria-label="New record">
+    <span class="app-tab-plus"><?= icon('plus', 26) ?></span>
+    <span>New</span>
+  </a>
+  <?php endif; ?>
+  <a class="app-tab<?= in_array($here, ['settings.php', 'branding.php'], true) ? ' is-on' : '' ?>" href="<?= h(url('settings.php')) ?>">
+    <?= icon('settings', 22) ?><span>Settings</span>
+  </a>
+</nav>
+        <?php
+        return;
+    }
     $homeOn = $here === 'dashboard.php';
     $clientsOn = in_array($here, ['clients.php', 'client_view.php', 'client_edit.php'], true);
     $repOn = in_array($here, ['reports.php', 'pnl.php', 'pnl_entries.php', 'pnl_savings.php', 'pnl_banking.php'], true);
@@ -869,7 +894,9 @@ function layout_end(string $extra = ''): void
 </div>
 
 <?php if (!$admin):
-    $createItems = desk_kind_nav_items();
+    $quickRecordsOn = function_exists('company_records_enabled') && company_records_enabled();
+    $quickRecordsOnly = $quickRecordsOn && company_records_only();
+    $createItems = $quickRecordsOnly ? [] : desk_kind_nav_items();
     $createLead = [];
     $createMore = [];
     foreach ($createItems as $item) {
@@ -907,7 +934,7 @@ function layout_end(string $extra = ''): void
   <?php endforeach; ?>
   <?php endif; ?>
   <?php
-  $stockOn = function_exists('company_stock_enabled') && company_stock_enabled();
+  $stockOn = !$quickRecordsOnly && function_exists('company_stock_enabled') && company_stock_enabled();
   $showSale = $stockOn && user_can_open('sale.php');
   $showPurch = $stockOn && user_can_open('purchases.php');
   $showStock = $stockOn && user_can_open('stock.php');
@@ -919,7 +946,8 @@ function layout_end(string $extra = ''): void
   <?php if ($showStock): ?><a href="<?= h(url('stock.php')) ?>"><?= icon('package') ?>Stock</a><?php endif; ?>
   <?php endif; ?>
   <p>Workspace</p>
-  <a href="<?= h(url('client_edit.php')) ?>"><?= icon('clients') ?>Client</a>
+  <?php if (!$quickRecordsOnly): ?><a href="<?= h(url('client_edit.php')) ?>"><?= icon('clients') ?>Client</a><?php endif; ?>
+  <?php if ($quickRecordsOn && user_can_records('create')): ?><a href="<?= h(url('records.php?new=1')) ?>"><?= icon('file') ?>Record</a><?php endif; ?>
 </div>
 <?php render_desk_calculator(); ?>
 <?php render_app_tabbar(); ?>

@@ -25,7 +25,7 @@ $migrateSrc = (string) file_get_contents($root . '/includes/migrate.php');
 $formSrc = (string) file_get_contents($root . '/company_sms.php');
 $cssSrc = (string) file_get_contents($root . '/assets/css/app.css');
 
-$check(preg_match("/folio_schema_stamp\\(\\): string\\s*\\{\\s*return '97';/", $migrateSrc) === 1, 'schema stamp 97');
+$check(preg_match("/folio_schema_stamp\\(\\): string\\s*\\{\\s*return '(9[789])';/", $migrateSrc) === 1, 'schema stamp 97 or later');
 $check(str_contains($migrateSrc, 'message_body VARCHAR(200)'), 'migrate still adds message_body');
 $check(!str_contains($migrateSrc, 'AFTER pause_reason'), 'ALTER no longer depends on AFTER pause_reason');
 $check(str_contains($scheduleSrc, 'function company_sms_schedule_write_plan'), 'write_plan helper exists');

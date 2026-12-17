@@ -203,16 +203,21 @@ function desk_feature_catalog(): array
         'delete_stock' => 'Deleting products',
         'backdate_documents' => 'Creating backdated documents',
         'sms' => 'Send SMS',
+        'records_view' => 'Records - view',
+        'records_create' => 'Records - add',
+        'records_edit' => 'Records - edit',
+        'records_delete' => 'Records - delete',
+        'records_export' => 'Records - download Excel / PDF',
     ];
 }
 
 function desk_feature_defaults(string $access): array
 {
     if ($access === 'sales') {
-        return ['sale', 'stock', 'purchases', 'quotation', 'invoice', 'receipt', 'clients', 'debtors', 'email'];
+        return ['sale', 'stock', 'purchases', 'quotation', 'invoice', 'receipt', 'clients', 'debtors', 'email', 'records_view', 'records_create', 'records_edit'];
     }
-    // SMS is opt-in for staff; company admins always have it via is_desk_admin.
-    return array_values(array_diff(array_keys(desk_feature_catalog()), ['sms']));
+    // SMS, deleting and downloading records are opt-in for staff; company admins always have them.
+    return array_values(array_diff(array_keys(desk_feature_catalog()), ['sms', 'records_delete', 'records_export']));
 }
 
 function parse_user_features(mixed $raw, string $access = 'books'): array
@@ -236,7 +241,7 @@ function parse_user_features(mixed $raw, string $access = 'books'): array
     $out = array_values(array_unique($out));
     if ($access !== 'sales' && in_array('stock', $out, true) && !in_array('delete_stock', $out, true)) {
         // Ignore later opt-in keys (e.g. sms) when detecting “had every legacy feature”.
-        $legacy = array_values(array_diff($allowed, ['delete_stock', 'sms']));
+        $legacy = array_values(array_diff($allowed, ['delete_stock', 'sms', 'records_view', 'records_create', 'records_edit', 'records_delete', 'records_export']));
         if (array_diff($legacy, $out) === []) {
             $out[] = 'delete_stock';
         }
@@ -333,6 +338,7 @@ function render_desk_feature_checks(array $selected, string $name = 'features[]'
     <div class="feature-checks">
       <?php foreach (desk_feature_catalog() as $key => $label): ?>
         <?php if (in_array($key, ['sale', 'stock', 'purchases', 'delete_stock'], true) && !$stockOn) { continue; } ?>
+        <?php if (str_starts_with($key, 'records_') && !(function_exists('company_records_enabled') && company_records_enabled($company))) { continue; } ?>
         <label class="check">
           <input type="checkbox" name="<?= h($name) ?>" value="<?= h($key) ?>" <?= in_array($key, $selected, true) ? 'checked' : '' ?>>
           <?= h($label) ?>
@@ -376,6 +382,9 @@ function user_can_kind(string $kind, ?array $user = null): bool
 function user_can_open(string $script, string $kind = ''): bool
 {
     $script = basename($script);
+    if (function_exists('company_records_only') && company_records_only() && !records_only_allows($script)) {
+        return false;
+    }
     $plannerScripts = ['planner.php', 'planner_notes.php', 'planner_goals.php', 'planner_budget.php', 'planner_calendar.php'];
     if (in_array($script, $plannerScripts, true)) {
         return company_planner_enabled() && is_desk_admin();
@@ -386,6 +395,12 @@ function user_can_open(string $script, string $kind = ''): bool
     if ($script === 'notify_action.php') {
         // Any portal login may dismiss their own bell items.
         return true;
+    }
+    if (in_array($script, ['records.php', 'records_export.php'], true)) {
+        if (!function_exists('user_can_records')) {
+            return false;
+        }
+        return $script === 'records_export.php' ? user_can_records('export') : user_can_records('view');
     }
     if ($script === 'activities.php') {
         return is_desk_admin();

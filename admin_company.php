@@ -648,6 +648,7 @@ layout_admin_start($company['name'], $user);
     <p class="lede"><?php if ($isTesting): ?>Testing mode · <?= h(company_testing_remaining_label($company)) ?> · <?php endif; ?><?php if ($selfOnboarded): ?>Self-onboarded · <?php endif; ?><?= h(ucfirst((string) $company['status'])) ?> · <?= h($brand['currency'] ?? 'UGX') ?> · <?= count($members) ?> / <?= (int) company_user_limit($company) ?> user<?= count($members) === 1 ? '' : 's' ?> · <?= h(company_term_label($company)) ?><?php if (company_expires_on($company)): ?> · <?= h(company_remaining_phrase($company)) ?> · <?= h(company_expiry_date_label($company)) ?><?php endif; ?><?php if ($assignedAgent): ?> · Sales agent <?= h((string) $assignedAgent['name']) ?><?php endif; ?><?php $nob = trim((string) ($company['nature_of_business'] ?? '')); if ($nob !== ''): ?> · <?= h($nob) ?><?php endif; ?></p>
   </div>
   <div class="actions">
+    <a class="btn ghost" href="<?= h(url('admin_company_records.php?id=' . $id)) ?>"><?= icon('file') ?>Records</a>
     <?php if ($isTesting): ?>
       <a class="btn" href="<?= h(url('sales_desk.php?id=' . $id . '&go=1')) ?>"><?= icon('desk') ?>Open desk</a>
     <?php else: ?>
