@@ -56,7 +56,7 @@ $check($hits === [], 'no non-empty fallback for DB, SMTP or Pesapal secrets in c
 
 /* Pesapal fails politely when unset. */
 $pe = (string) file_get_contents($root . '/includes/pesapal.php');
-$check(str_contains($pe, "consumer_key'] === ''") && str_contains($pe, 'not switched on yet'), 'missing Pesapal keys give a friendly message, not an API call');
+$check(str_contains($pe, '!pesapal_configured()') && str_contains($pe, 'not switched on yet'), 'missing Pesapal keys give a friendly message, not an API call');
 
 $check(str_contains($pe, 'function pesapal_configured') && preg_match('/function order_hosted_pay_url.*?pesapal_configured\(\)/s', $pe) === 1, 'no hosted payment link is offered while keys are missing');
 $check(str_contains((string) file_get_contents($root . '/includes/renewal.php'), 'pesapal_configured()'), 'renewal resume does not reuse an old payment link while keys are missing');
