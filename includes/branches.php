@@ -389,6 +389,9 @@ function store_branch_logo_upload(int $companyId, int $branchId, string $field =
     if ((int) ($_FILES[$field]['size'] ?? 0) > 2_000_000) {
         return ['ok' => false, 'error' => 'Logo must be under 2 MB.'];
     }
+    if ($problem = uploaded_logo_problem((string) $_FILES[$field]['tmp_name'], $ext)) {
+        return ['ok' => false, 'error' => $problem];
+    }
     $dir = ROOT_PATH . '/uploads/branches';
     if (!is_dir($dir) && !mkdir($dir, 0755, true) && !is_dir($dir)) {
         return ['ok' => false, 'error' => 'Could not prepare the logo folder.'];

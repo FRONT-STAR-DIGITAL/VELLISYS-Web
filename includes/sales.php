@@ -3698,6 +3698,9 @@ function sales_save_avatar(int $userId, string $field = 'avatar'): array
     if ((int) ($_FILES[$field]['size'] ?? 0) > 2_000_000) {
         return ['ok' => false, 'error' => 'Photo must be under 2 MB.'];
     }
+    if ($problem = uploaded_logo_problem((string) $_FILES[$field]['tmp_name'], $ext)) {
+        return ['ok' => false, 'error' => 'That file is not a picture.'];
+    }
     $dir = ROOT_PATH . '/uploads/avatars';
     if (!is_dir($dir) && !mkdir($dir, 0755, true) && !is_dir($dir)) {
         return ['ok' => false, 'error' => 'Could not prepare the photo folder.'];

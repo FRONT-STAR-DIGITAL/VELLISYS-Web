@@ -3266,6 +3266,28 @@ function generate_desk_password(): string
     return 'Vs-' . substr(bin2hex(random_bytes(6)), 0, 10);
 }
 
+/** True when an SVG holds nothing that can run script or pull in other documents. */
+function svg_markup_is_safe(string $raw): bool
+{
+    if ($raw === '' || !preg_match('/<svg[\s>]/i', $raw)) {
+        return false;
+    }
+    return !preg_match(
+        '/<\s*(script|foreignObject|iframe|embed|object|link|meta|audio|video)\b|<!ENTITY|<!DOCTYPE[^>]*\[|javascript\s*:|vbscript\s*:|data\s*:\s*text\/html|[\s"\'\/]on[a-z]+\s*=|@import|expression\s*\(/i',
+        $raw
+    );
+}
+
+/** Error text for an unsafe or fake logo upload, or null when the temp file is a real picture. */
+function uploaded_logo_problem(string $tmp, string $ext): ?string
+{
+    $ext = strtolower($ext);
+    if ($ext === 'svg') {
+        return svg_markup_is_safe((string) @file_get_contents($tmp, false, null, 0, 2_000_000)) ? null : 'That SVG is not a safe logo file.';
+    }
+    return @getimagesize($tmp) ? null : 'That file is not a picture.';
+}
+
 function store_company_logo_upload(int $companyId, string $field = 'logo'): array
 {
     $err = (int) ($_FILES[$field]['error'] ?? UPLOAD_ERR_NO_FILE);
@@ -3281,6 +3303,9 @@ function store_company_logo_upload(int $companyId, string $field = 'logo'): arra
     }
     if ((int) ($_FILES[$field]['size'] ?? 0) > 2_000_000) {
         return ['ok' => false, 'error' => 'Logo must be under 2 MB.'];
+    }
+    if ($problem = uploaded_logo_problem((string) $_FILES[$field]['tmp_name'], $ext)) {
+        return ['ok' => false, 'error' => $problem];
     }
     $dir = ROOT_PATH . '/uploads/logos';
     if (!is_dir($dir) && !mkdir($dir, 0775, true) && !is_dir($dir)) {
@@ -3461,6 +3486,9 @@ function platform_create_company(?int $signupId = null): array
         }
         if ((int) ($_FILES['logo']['size'] ?? 0) > 2_000_000) {
             return ['ok' => false, 'error' => 'Logo must be under 2 MB.'];
+        }
+        if ($problem = uploaded_logo_problem((string) $_FILES['logo']['tmp_name'], $ext)) {
+            return ['ok' => false, 'error' => $problem];
         }
     }
 
@@ -5256,7 +5284,7 @@ function save_uploaded_image(string $field, string $destDir, string $prefix, int
     $tmp = (string) $file['tmp_name'];
     if ($ext === 'svg') {
         $raw = (string) file_get_contents($tmp);
-        if ($raw === '' || !preg_match('/<svg[\s>]/i', $raw) || preg_match('/<script|javascript:|on\w+\s*=|<foreignObject/i', $raw)) {
+        if (!svg_markup_is_safe($raw)) {
             return ['ok' => false, 'error' => 'That SVG is not a safe logo file.'];
         }
     } else {
