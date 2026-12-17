@@ -7548,6 +7548,25 @@ function folio_hardcoded_secret_warnings(): array
     return [];
 }
 
+/** One-line, query-stripped summary of a CSP violation report body, or null when it is not a usable report. */
+function csp_report_summary(string $raw): ?string
+{
+    $data = json_decode($raw, true);
+    $report = is_array($data) ? ($data['csp-report'] ?? ($data[0]['body'] ?? $data['body'] ?? null)) : null;
+    if (!is_array($report)) {
+        return null;
+    }
+    $clean = static function ($v): string {
+        $v = is_scalar($v) ? (string) $v : '';
+        $v = preg_replace('/[?#].*$/', '', $v) ?? '';
+        return mb_substr(preg_replace('/[^\x20-\x7e]/', '', $v) ?? '', 0, 160);
+    };
+    $directive = (string) ($report['violated-directive'] ?? $report['effectiveDirective'] ?? '');
+    $blocked = $report['blocked-uri'] ?? $report['blockedURL'] ?? '';
+    $page = $report['document-uri'] ?? $report['documentURL'] ?? '';
+    return 'directive=' . $clean(explode(' ', $directive)[0]) . ' blocked=' . $clean($blocked) . ' page=' . $clean($page);
+}
+
 /** One line in the server log (Docker stderr / Dokploy logs) for security-relevant events. Never pass secrets. */
 function security_log(string $event, string $detail = ''): void
 {

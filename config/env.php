@@ -32,6 +32,37 @@ function folio_is_local_dev_host(): bool
         || str_ends_with($host, '.localhost') || str_ends_with($host, '.test') || str_ends_with($host, '.local');
 }
 
+/**
+ * Response headers sent on every page. The enforced CSP only holds directives the app already obeys
+ * (nothing may frame it from another site, no <base> hijack). The full policy runs in Report-Only mode:
+ * the browser reports what it would block to csp_report.php and blocks nothing, so inline scripts and
+ * styles keep working. HSTS is 180 days and does not cover subdomains unless FOLIO_HSTS_SUBDOMAINS=1.
+ *
+ * @return list<string>
+ */
+function folio_security_headers(bool $https, string $script = ''): array
+{
+    $headers = [
+        'X-Content-Type-Options: nosniff',
+        'X-Frame-Options: SAMEORIGIN',
+        'Referrer-Policy: strict-origin-when-cross-origin',
+        'Permissions-Policy: camera=(), microphone=(), geolocation=()',
+        "Content-Security-Policy: frame-ancestors 'self'; base-uri 'self'",
+    ];
+    if ($https) {
+        $sub = in_array(strtolower(trim((string) getenv('FOLIO_HSTS_SUBDOMAINS'))), ['1', 'true', 'yes'], true) ? '; includeSubDomains' : '';
+        $headers[] = 'Strict-Transport-Security: max-age=15552000' . $sub;
+    }
+    $reportOff = in_array(strtolower(trim((string) getenv('FOLIO_CSP_REPORT'))), ['0', 'off', 'false', 'no'], true);
+    if (!$reportOff && $script !== 'csp_report.php') {
+        $headers[] = "Content-Security-Policy-Report-Only: default-src 'self'; script-src 'self' 'unsafe-inline'; "
+            . "style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://api.qrserver.com; font-src 'self' data:; "
+            . "connect-src 'self'; frame-src 'self' blob: data:; worker-src 'self' blob:; object-src 'none'; "
+            . "base-uri 'self'; form-action 'self'; frame-ancestors 'self'; report-uri csp_report.php";
+    }
+    return $headers;
+}
+
 function folio_request_is_https(): bool
 {
     if (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') {
