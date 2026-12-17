@@ -6,6 +6,19 @@ $user = require_member();
 $type = $_GET['type'] ?? 'documents';
 $kind = $_GET['kind'] ?? 'invoice';
 
+$exportPage = [
+    'clients' => 'clients.php',
+    'party' => 'clients.php',
+    'debtors' => 'debtors.php',
+    'creditors' => 'creditors.php',
+    'reports' => 'reports.php',
+];
+if (isset($exportPage[$type])) {
+    require_endpoint_access($exportPage[$type]);
+} elseif (!in_array($type, ['document', 'savings', 'banking', 'bank_accounts', 'bank_report'], true)) {
+    require_endpoint_access('export.php', (string) $kind);
+}
+
 if ($type === 'clients') {
     $cid = current_company_id();
     [$bSql, $bTypes, $bArgs] = function_exists('party_branch_where') ? party_branch_where('p') : ['', '', []];
@@ -79,6 +92,7 @@ if ($type === 'document') {
         flash('Document not found.', 'err');
         redirect('dashboard.php');
     }
+    require_endpoint_access('export.php', (string) ($doc['kind'] ?? ''));
     $cur = doc_currency($doc);
     $rows = [
         ['Document', $doc['number']],

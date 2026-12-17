@@ -20,6 +20,8 @@ if (!$doc) {
     exit;
 }
 
+require_endpoint_access('document_api.php', (string) ($doc['kind'] ?? ''), 'json');
+
 $payload = document_full_payload($doc);
 echo json_encode([
     'ok' => true,

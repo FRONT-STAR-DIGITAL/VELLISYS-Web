@@ -379,6 +379,32 @@ function user_can_kind(string $kind, ?array $user = null): bool
     return user_access($user) === 'books';
 }
 
+/**
+ * Same permission check the HTML pages get from layout_start(), for endpoints that never render a layout
+ * (downloads, PDFs, exports, JSON). $as: page (flash + back to the desk), json or text (plain 403).
+ */
+function require_endpoint_access(string $script, string $kind = '', string $as = 'page'): void
+{
+    if (!function_exists('user_can_open') || user_can_open($script, $kind)) {
+        return;
+    }
+    if (function_exists('security_log')) {
+        security_log('access_denied', 'script=' . basename($script) . ($kind !== '' ? ' kind=' . $kind : ''));
+    }
+    if ($as === 'json') {
+        http_response_code(403);
+        header('Content-Type: application/json; charset=utf-8');
+        echo json_encode(['ok' => false, 'error' => 'Your login cannot open that.']);
+        exit;
+    }
+    if ($as === 'text') {
+        http_response_code(403);
+        exit('Your login cannot open that.');
+    }
+    flash('Your login cannot open that page.', 'err');
+    redirect('dashboard.php');
+}
+
 function user_can_open(string $script, string $kind = ''): bool
 {
     $script = basename($script);

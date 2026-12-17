@@ -13,6 +13,7 @@ if (!$doc) {
     http_response_code(404);
     exit('Document not found.');
 }
+require_endpoint_access('document_sheet.php', (string) ($doc['kind'] ?? ''), 'text');
 if (strtolower((string) ($doc['status'] ?? '')) === 'void') {
     http_response_code(403);
     exit('Void documents cannot be downloaded.');

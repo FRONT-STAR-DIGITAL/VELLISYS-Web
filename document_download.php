@@ -15,6 +15,8 @@ if (!$doc) {
     redirect('dashboard.php');
 }
 
+require_endpoint_access('document_download.php', (string) ($doc['kind'] ?? ''), isset($_GET['warm']) ? 'json' : 'page');
+
 // Background warm: build & cache PDF if possible, never redirect to sheet UI.
 if (isset($_GET['warm'])) {
     header('Content-Type: application/json; charset=utf-8');

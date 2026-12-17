@@ -10,4 +10,6 @@ if (!$doc) {
     redirect('dashboard.php');
 }
 
+require_endpoint_access('document_pdf.php', (string) ($doc['kind'] ?? ''));
+
 send_document_download($doc);
