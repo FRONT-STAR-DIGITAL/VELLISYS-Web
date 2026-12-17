@@ -2,6 +2,12 @@
 declare(strict_types=1);
 
 define('ROOT_PATH', dirname(__DIR__));
+if (!in_array(strtolower((string) (getenv('FOLIO_DEBUG') ?: '')), ['1', 'true', 'yes'], true)) {
+    // Never print PHP warnings or paths into pages; they go to the server error log.
+    @ini_set('display_errors', '0');
+    @ini_set('display_startup_errors', '0');
+    @ini_set('log_errors', '1');
+}
 require_once ROOT_PATH . '/config/env.php';
 require_once ROOT_PATH . '/includes/redis.php';
 require_once ROOT_PATH . '/includes/session_store.php';

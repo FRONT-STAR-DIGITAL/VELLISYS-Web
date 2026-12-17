@@ -28,13 +28,19 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 RUN sed -i 's/AllowOverride None/AllowOverride All/g' /etc/apache2/apache2.conf
 
 # Quiet Apache ServerName warning
-RUN echo "ServerName localhost" >> /etc/apache2/apache2.conf
+RUN echo "ServerName localhost" >> /etc/apache2/apache2.conf \
+ && echo "ServerTokens Prod" >> /etc/apache2/apache2.conf \
+ && echo "ServerSignature Off" >> /etc/apache2/apache2.conf
 
 # PHP defaults: desk app + production OPcache (Dokploy rebuild refreshes bytecode)
 RUN { \
       echo 'upload_max_filesize=64M'; \
       echo 'post_max_size=64M'; \
       echo 'memory_limit=256M'; \
+      echo 'display_errors=Off'; \
+      echo 'display_startup_errors=Off'; \
+      echo 'log_errors=On'; \
+      echo 'expose_php=Off'; \
       echo 'max_execution_time=120'; \
       echo 'session.cookie_secure=0'; \
       echo 'session.cookie_httponly=1'; \

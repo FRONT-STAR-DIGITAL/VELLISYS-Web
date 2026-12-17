@@ -9,8 +9,17 @@ DirectoryIndex index.php login.php
 AddType application/manifest+json .webmanifest
 AddType application/javascript .js
 
+<IfModule mod_autoindex.c>
+  Options -Indexes
+</IfModule>
+
 <IfModule mod_rewrite.c>
   RewriteEngine On
+
+  # Never serve source folders, build files or anything executable from uploads/.
+  RewriteRule ^(tests|scripts|src|storage|sql|config|includes|node_modules)(/|$) - [F,L]
+  RewriteRule ^(Dockerfile|docker-compose\.ya?ml|DOKPLOY\.md|README\.md|package(-lock)?\.json|tsconfig\.json|vite\.[A-Za-z.]+\.ts|\.dockerignore)$ - [F,L]
+  RewriteRule ^uploads/.*\.(php[0-9]?|phtml|phar|pht|cgi|pl|py|sh)(/|$) - [F,NC,L]
 
   # Live domain only: apex -> www, and HTTP -> HTTPS.
   RewriteCond %{HTTP_HOST} ^vellisys\.com$ [NC]
@@ -38,6 +47,10 @@ AddType application/javascript .js
 </IfModule>
 
 <IfModule mod_headers.c>
+  # An uploaded SVG opened directly cannot run script on our origin.
+  <FilesMatch "\.svg$">
+    Header set Content-Security-Policy "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox"
+  </FilesMatch>
   <FilesMatch "\.(css|woff2|png|jpg|jpeg|gif|svg|webp|ico)$">
     Header set Cache-Control "public, max-age=2592000"
   </FilesMatch>
