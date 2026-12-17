@@ -59,6 +59,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 $adminEmail = platform_admin_email();
 $adminPass = platform_admin_password();
 $showDemoKeys = !folio_is_live_host();
+$loginHelpTel = '+256779971024';
+$loginHelpDisplay = '+256 779 971 024';
+$loginHelpWa = 'https://wa.me/256779971024';
 ?>
 <!DOCTYPE html>
 <html lang="en" data-sw="<?= h(url('sw.js')) ?>" data-pwa-login="<?= h(url('login.php')) ?>">
@@ -139,6 +142,17 @@ $showDemoKeys = !folio_is_live_host();
       <?php render_gate_legal(); ?>
     </form>
     </div>
+
+    <aside class="gate-help" aria-labelledby="gate-help-title">
+      <div class="gate-help-text">
+        <h3 id="gate-help-title">Trouble logging in?</h3>
+        <p>Call or WhatsApp us on <strong><?= h($loginHelpDisplay) ?></strong> and we will help you get into your portal.</p>
+      </div>
+      <div class="gate-help-actions">
+        <a class="gate-help-btn gate-help-call" href="tel:<?= h($loginHelpTel) ?>"><?= icon('phone', 16) ?>Call</a>
+        <a class="gate-help-btn gate-help-wa" href="<?= h($loginHelpWa) ?>" target="_blank" rel="noopener"><?= icon('whatsapp', 16) ?>WhatsApp</a>
+      </div>
+    </aside>
 
     <section class="gate-install" id="install" data-pwa-install>
       <p class="gate-install-kicker">Get the app</p>

@@ -55,6 +55,22 @@ function require_login(): array
     return $user;
 }
 
+/**
+ * Super admin may open any desk (including expired tests / subscriptions) to see what happened.
+ * Company users and sales agents are never exempt.
+ */
+function platform_expiry_bypass(): bool
+{
+    if (function_exists('is_acting_admin') && is_acting_admin()) {
+        return true;
+    }
+    if (function_exists('sales_demo_active') && sales_demo_active()
+        && (string) ($_SESSION['sales_demo_return']['role'] ?? '') === 'platform') {
+        return true;
+    }
+    return false;
+}
+
 function require_member(): array
 {
     $user = require_login();
@@ -79,7 +95,7 @@ function require_member(): array
         );
         // Expired testing / paid term: keep the login and show the subscribe gate
         // on the desk. Sales demos still leave so agents are not stuck on a dead desk.
-        if ($co && function_exists('company_access_expired') && company_access_expired($co)) {
+        if ($co && function_exists('company_access_expired') && company_access_expired($co) && !platform_expiry_bypass()) {
             if (function_exists('sms_expired_check_later')) {
                 sms_expired_check_later($cid);
             }

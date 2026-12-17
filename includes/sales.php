@@ -2552,7 +2552,7 @@ function sales_testing_desk_enter(int $companyId, array $fromUser): array
     if (!$company) {
         return ['ok' => false, 'error' => 'Testing company not found.'];
     }
-    if (company_testing_expired($company)) {
+    if ($role !== 'platform' && company_testing_expired($company)) {
         return ['ok' => false, 'error' => 'This testing desk has ended.'];
     }
     $admin = db_one("SELECT * FROM users WHERE company_id = ? AND role = 'admin' ORDER BY id ASC LIMIT 1", 'i', [$companyId]);

@@ -64,9 +64,12 @@ $creds = sales_testing_credentials($id);
 <div class="card pad-form">
   <p><strong>Username:</strong> <code><?= h((string) ($creds['email'] ?: '-')) ?></code></p>
   <p><strong>Password:</strong> <code><?= h((string) ($creds['password'] !== '' ? $creds['password'] : '-')) ?></code></p>
-  <?php if (company_testing_expired($company)): ?>
+  <?php if (company_testing_expired($company) && $role !== 'platform'): ?>
     <p class="flash flash-err">This testing desk has ended.</p>
   <?php else: ?>
+    <?php if (company_testing_expired($company)): ?>
+      <p class="flash flash-err">This testing desk has ended. As super admin you can still open it to see what happened.</p>
+    <?php endif; ?>
     <form method="post" style="margin-top:16px">
       <?= csrf_field() ?>
       <input type="hidden" name="id" value="<?= (int) $id ?>">

@@ -7157,7 +7157,7 @@ function handle_expired_account_actions(): void
         redirect('dashboard.php');
     }
     $user = current_user();
-    if (!$user || ($user['role'] ?? '') === 'platform' || (function_exists('is_acting_admin') && is_acting_admin())) {
+    if (!$user || ($user['role'] ?? '') === 'platform' || (function_exists('platform_expiry_bypass') && platform_expiry_bypass())) {
         return;
     }
     $cid = (int) ($_SESSION['company_id'] ?? ($user['company_id'] ?? 0));
@@ -7223,7 +7223,7 @@ function render_expired_account_pop(array $user): void
     if (!$user || ($user['role'] ?? '') === 'platform' || ($user['role'] ?? '') === 'sales_agent') {
         return;
     }
-    if (function_exists('is_acting_admin') && is_acting_admin()) {
+    if (function_exists('platform_expiry_bypass') && platform_expiry_bypass()) {
         return;
     }
     if (function_exists('sales_demo_active') && sales_demo_active()) {
