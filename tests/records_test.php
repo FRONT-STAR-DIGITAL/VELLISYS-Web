@@ -155,7 +155,7 @@ $check(substr_count($page, 'aria-label="Open record') === 1 && substr_count($pag
 $check(str_contains($page, 'title="Open"') && str_contains($page, 'title="Edit"') && str_contains($page, 'title="Delete"'), 'row icons have tooltips');
 $check(str_contains($page, 'onsubmit="return confirm(') && str_contains($page, 'value="delete"'), 'delete asks to confirm and posts');
 $check(
-    preg_match('/if \(\$canEdit\): \?>\s*<a[^>]*records\.php\?edit=/', $page) === 1 && preg_match('/if \(\$canDelete\): \?>\s*<form[^>]*>[\s\S]{0,300}value="delete"/', $page) === 1,
+    preg_match('/if \(\$canEdit\): \?>\s*<a[^>]*\[\'edit\' => \$rid\]/', $page) === 1 && preg_match('/if \(\$canDelete\): \?>\s*<form[^>]*>[\s\S]{0,300}value="delete"/', $page) === 1,
     'edit and delete icons are permission gated'
 );
 $check(str_contains($page, "user_can_records('export')") && str_contains($page, 'Create new'), 'Create new and exports on the page');

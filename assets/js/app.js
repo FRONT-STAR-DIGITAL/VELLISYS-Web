@@ -3342,7 +3342,8 @@ document.addEventListener('click', function (e) {
     try {
       // Settings Back / home links must stay on the landing URL (no ?section=).
       if (anchor && (anchor.classList.contains('settings-back')
-        || anchor.getAttribute('data-settings-home'))) {
+        || anchor.getAttribute('data-settings-home')
+        || anchor.hasAttribute('data-no-list-nav'))) {
         return href;
       }
       var url = new URL(href, location.href);

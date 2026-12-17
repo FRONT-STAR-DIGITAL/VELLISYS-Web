@@ -30,11 +30,16 @@ $keepState = static function (array $src): array {
     return $keep;
 };
 
+/* Where to return in the table: the list state travels in "ret" (search, sort, page, filters). */
+parse_str($_SERVER['REQUEST_METHOD'] === 'POST' ? post('ret', '', 600) : (string) ($_GET['ret'] ?? ''), $retRaw);
+$ret = $keepState(is_array($retRaw) ? $retRaw : []);
+$retQs = http_build_query($ret);
+$listHref = static fn (): string => url('records.php' . ($ret ? '?' . http_build_query($ret) : ''));
+$recHref = static fn (array $q): string => url('records.php?' . http_build_query($retQs !== '' ? $q + ['ret' => $retQs] : $q));
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     csrf_check();
     $action = post('action');
-    parse_str((string) post('back', '', 600), $backRaw);
-    $back = $keepState(is_array($backRaw) ? $backRaw : []);
     $recId = (int) post('id');
 
     if ($action === 'delete') {
@@ -49,12 +54,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             record_company_activity('records', 'Record deleted: ' . $title, ['ref_type' => 'record', 'ref_id' => $recId]);
             flash('Record deleted.');
         }
-        redirect('records.php' . ($back ? '?' . http_build_query($back) : ''));
+        redirect('records.php' . ($ret ? '?' . http_build_query($ret) : ''));
     }
 }
 
 $mode = 'list';
-$viewId = (int) ($_GET['view'] ?? 0);
+$viewId = (int) ($_GET['record'] ?? $_GET['view'] ?? 0);
 $editId = (int) ($_GET['edit'] ?? 0);
 if ($viewId > 0) {
     $mode = 'view';
@@ -73,11 +78,11 @@ if ($mode === 'form') {
         $editing = records_get($saveId, $cid);
         if (!$editing || !records_user_can_reach($editing, $user)) {
             flash('That record could not be found.', 'err');
-            redirect('records.php');
+            redirect('records.php' . ($ret ? '?' . http_build_query($ret) : ''));
         }
         if (!$canEdit) {
             flash('Your login cannot edit records.', 'err');
-            redirect('records.php?view=' . $saveId);
+            redirect('records.php?' . http_build_query(['record' => $saveId] + ($retQs !== '' ? ['ret' => $retQs] : [])));
         }
         $formValues = $editing['values'];
         $formBranch = (int) ($editing['branch_id'] ?? 0);
@@ -109,12 +114,12 @@ if ($mode === 'form') {
                 $savedId = (int) $saved['id'];
                 $title = records_title($fields, $res['data'], $savedId);
                 record_company_activity('records', ($editing ? 'Record updated: ' : 'Record added: ') . $title, [
-                    'href' => 'records.php?view=' . $savedId,
+                    'href' => 'records.php?record=' . $savedId,
                     'ref_type' => 'record',
                     'ref_id' => $savedId,
                 ]);
                 flash($editing ? 'Record saved.' : 'Record added.');
-                redirect('records.php?view=' . $savedId);
+                redirect('records.php?' . http_build_query(['record' => $savedId] + ($retQs !== '' ? ['ret' => $retQs] : [])));
             }
             $formErrors[] = (string) ($saved['error'] ?? 'Could not save the record.');
         }
@@ -126,7 +131,7 @@ if ($mode === 'view') {
     $viewRow = records_get($viewId, $cid);
     if (!$viewRow || !records_user_can_reach($viewRow, $user)) {
         flash('That record could not be found.', 'err');
-        redirect('records.php');
+        redirect('records.php' . ($ret ? '?' . http_build_query($ret) : ''));
     }
 }
 
@@ -135,13 +140,13 @@ layout_start('Records', $user);
 if ($mode === 'form'):
     $isEdit = $editing !== null;
     ?>
-<div class="page-head">
+<div class="page-head records-head">
   <div>
     <h1><?= icon('file') ?><?= $isEdit ? 'Edit record' : 'New record' ?></h1>
     <p class="lede">Fill in the details below. Fields marked * are required.</p>
   </div>
   <div class="actions page-actions">
-    <a class="btn ghost" href="<?= h(url($isEdit ? 'records.php?view=' . (int) $editing['id'] : 'records.php')) ?>"><?= icon('arrow-left', 16) ?>Cancel</a>
+    <a class="btn ghost" data-no-list-nav href="<?= h($isEdit ? $recHref(['record' => (int) $editing['id']]) : $listHref()) ?>"><?= icon('arrow-left', 16) ?>Cancel</a>
   </div>
 </div>
     <?php if ($formErrors): ?>
@@ -150,6 +155,7 @@ if ($mode === 'form'):
 <form class="card form-wide records-form" method="post" action="<?= h(url('records.php')) ?>" autocomplete="off">
   <?= csrf_field() ?>
   <input type="hidden" name="action" value="save">
+  <input type="hidden" name="ret" value="<?= h($retQs) ?>">
   <input type="hidden" name="id" value="<?= $isEdit ? (int) $editing['id'] : 0 ?>">
   <div class="card-head"><h2><?= icon('file', 16) ?>Details</h2></div>
   <div class="records-grid">
@@ -195,7 +201,7 @@ if ($mode === 'form'):
   </div>
   <div class="form-actions" style="padding:0 22px 22px">
     <button class="btn" type="submit"><?= icon('check', 16) ?>Save record</button>
-    <a class="btn ghost" href="<?= h(url($isEdit ? 'records.php?view=' . (int) $editing['id'] : 'records.php')) ?>">Cancel</a>
+    <a class="btn ghost" data-no-list-nav href="<?= h($isEdit ? $recHref(['record' => (int) $editing['id']]) : $listHref()) ?>">Cancel</a>
   </div>
 </form>
     <?php
@@ -213,20 +219,21 @@ if ($mode === 'view'):
         ? db_one('SELECT name FROM users WHERE id = ?', 'i', [(int) $viewRow['updated_by']])
         : null;
     ?>
-<div class="page-head">
+<div class="page-head records-head">
   <div>
     <h1><?= icon('file') ?><?= h($vTitle) ?></h1>
     <p class="lede">Record #<?= $vid ?></p>
   </div>
   <div class="actions page-actions">
-    <a class="btn ghost" href="<?= h(url('records.php')) ?>"><?= icon('arrow-left', 16) ?>All records</a>
+    <a class="btn ghost" data-no-list-nav href="<?= h($listHref()) ?>"><?= icon('arrow-left', 16) ?>All records</a>
     <?php if ($canEdit): ?>
-      <a class="btn" href="<?= h(url('records.php?edit=' . $vid)) ?>"><?= icon('pencil', 16) ?>Edit</a>
+      <a class="btn" data-no-list-nav href="<?= h($recHref(['edit' => $vid])) ?>"><?= icon('pencil', 16) ?>Edit</a>
     <?php endif; ?>
     <?php if ($canDelete): ?>
       <form method="post" class="sms-inline-form" action="<?= h(url('records.php')) ?>" onsubmit="return confirm('Delete this record? This cannot be undone.');">
         <?= csrf_field() ?>
         <input type="hidden" name="action" value="delete">
+        <input type="hidden" name="ret" value="<?= h($retQs) ?>">
         <input type="hidden" name="id" value="<?= $vid ?>">
         <button class="btn danger" type="submit"><?= icon('trash', 16) ?>Delete</button>
       </form>
@@ -295,7 +302,7 @@ $backState = http_build_query(array_filter($stateParams(['page' => $page > 1 ? (
 $exportQuery = array_filter($stateParams(), static fn ($v): bool => $v !== '' && $v !== null);
 $hasFilters = $query['q'] !== '' || $query['filters'] || $query['from'] !== '' || $query['to'] !== '';
 ?>
-<div class="page-head">
+<div class="page-head records-head">
   <div>
     <h1><?= icon('file') ?>Records</h1>
     <p class="lede">Plain record keeping. Search, sort and filter, then download what you see.</p>
@@ -306,7 +313,7 @@ $hasFilters = $query['q'] !== '' || $query['filters'] || $query['from'] !== '' |
       <a class="btn ghost" href="<?= h(url('records_export.php?' . http_build_query($exportQuery + ['type' => 'pdf']))) ?>"><?= icon('pdf', 16) ?>PDF</a>
     <?php endif; ?>
     <?php if ($canCreate && $fields): ?>
-      <a class="btn" href="<?= h(url('records.php?new=1')) ?>"><?= icon('plus', 16) ?>Create new</a>
+      <a class="btn" data-no-list-nav href="<?= h(url('records.php?' . http_build_query(['new' => 1] + ($backState !== '' ? ['ret' => $backState] : [])))) ?>"><?= icon('plus', 16) ?>Create new</a>
     <?php endif; ?>
   </div>
 </div>
@@ -414,16 +421,16 @@ $hasFilters = $query['q'] !== '' || $query['filters'] || $query['from'] !== '' |
             <td class="date-cell"><?= h(format_date(substr((string) $r['created_at'], 0, 10))) ?></td>
             <td class="row-actions records-row-actions">
               <div class="actions">
-                <a class="btn sm icon-only" href="<?= h(url('records.php?view=' . $rid)) ?>" title="Open" aria-label="Open record: <?= h($rTitle) ?>"><?= icon('eye', 18) ?></a>
+                <a class="btn sm icon-only" data-no-list-nav href="<?= h(url('records.php?' . http_build_query(['record' => $rid] + ($backState !== '' ? ['ret' => $backState] : [])))) ?>" title="Open" aria-label="Open record: <?= h($rTitle) ?>"><?= icon('eye', 18) ?></a>
                 <?php if ($canEdit): ?>
-                  <a class="btn ghost sm icon-only" href="<?= h(url('records.php?edit=' . $rid)) ?>" title="Edit" aria-label="Edit record: <?= h($rTitle) ?>"><?= icon('pencil', 18) ?></a>
+                  <a class="btn ghost sm icon-only" data-no-list-nav href="<?= h(url('records.php?' . http_build_query(['edit' => $rid] + ($backState !== '' ? ['ret' => $backState] : [])))) ?>" title="Edit" aria-label="Edit record: <?= h($rTitle) ?>"><?= icon('pencil', 18) ?></a>
                 <?php endif; ?>
                 <?php if ($canDelete): ?>
                   <form method="post" action="<?= h(url('records.php')) ?>" onsubmit="return confirm('Delete this record? This cannot be undone.');">
                     <?= csrf_field() ?>
                     <input type="hidden" name="action" value="delete">
                     <input type="hidden" name="id" value="<?= $rid ?>">
-                    <input type="hidden" name="back" value="<?= h($backState) ?>">
+                    <input type="hidden" name="ret" value="<?= h($backState) ?>">
                     <button class="btn danger sm icon-only" type="submit" title="Delete" aria-label="Delete record: <?= h($rTitle) ?>"><?= icon('trash', 18) ?></button>
                   </form>
                 <?php endif; ?>
