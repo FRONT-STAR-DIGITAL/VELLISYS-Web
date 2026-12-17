@@ -62,6 +62,10 @@ function pesapal_request(string $method, string $path, ?array $body = null, stri
 
 function pesapal_token(): array
 {
+    if (!pesapal_configured()) {
+        security_log('pesapal_keys_missing');
+        return ['ok' => false, 'error' => 'Online payment is not switched on yet. Please contact Vellisys support.'];
+    }
     $cache = function_exists('folio_cache_dir') ? folio_cache_dir() . '/pesapal_token.json' : '';
     if ($cache !== '' && is_file($cache) && filemtime($cache) > time() - 240) {
         $raw = @file_get_contents($cache);
@@ -214,9 +218,16 @@ function pesapal_hosted_url(string $url): string
     return $url;
 }
 
+/** True when both Pesapal keys are set on the host. Without them no payment page is offered and none can be verified. */
+function pesapal_configured(): bool
+{
+    $cfg = pesapal_config();
+    return (string) ($cfg['consumer_key'] ?? '') !== '' && (string) ($cfg['consumer_secret'] ?? '') !== '';
+}
+
 function order_hosted_pay_url(?array $order): string
 {
-    if (!$order) {
+    if (!$order || !pesapal_configured()) {
         return '';
     }
     $status = (string) ($order['status'] ?? '');

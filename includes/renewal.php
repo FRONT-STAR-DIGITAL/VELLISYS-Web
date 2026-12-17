@@ -106,7 +106,7 @@ function company_resume_renewal_payment(array $order): array
         return ['ok' => false, 'error' => 'This renewal is already paid.', 'order' => $order];
     }
     $existing = trim((string) ($order['pesapal_redirect'] ?? ''));
-    if ($existing !== '' && preg_match('#^https?://#i', $existing) && ($order['status'] ?? '') === 'pending') {
+    if ($existing !== '' && (!function_exists('pesapal_configured') || pesapal_configured()) && preg_match('#^https?://#i', $existing) && ($order['status'] ?? '') === 'pending') {
         return ['ok' => true, 'redirect' => $existing, 'order' => $order];
     }
     if (!function_exists('start_pesapal_payment')) {
