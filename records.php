@@ -23,7 +23,7 @@ $canExport = user_can_records('export');
 $keepState = static function (array $src): array {
     $keep = [];
     foreach ($src as $k => $v) {
-        if (is_string($k) && is_string($v) && $v !== '' && preg_match('/^(q|sort|dir|page|from|to|branch|f_f_[0-9a-f]{8})$/', $k)) {
+        if (is_string($k) && is_string($v) && $v !== '' && preg_match('/^(q|sort|dir|page|range|from|to|branch|f_f_[0-9a-f]{8})$/', $k)) {
             $keep[$k] = mb_substr($v, 0, 120);
         }
     }
@@ -230,7 +230,7 @@ if ($mode === 'view'):
       <a class="btn" data-no-list-nav href="<?= h($recHref(['edit' => $vid])) ?>"><?= icon('pencil', 16) ?>Edit</a>
     <?php endif; ?>
     <?php if ($canDelete): ?>
-      <form method="post" class="sms-inline-form" action="<?= h(url('records.php')) ?>" onsubmit="return confirm('Delete this record? This cannot be undone.');">
+      <form method="post" action="<?= h(url('records.php')) ?>" onsubmit="return confirm('Delete this record? This cannot be undone.');">
         <?= csrf_field() ?>
         <input type="hidden" name="action" value="delete">
         <input type="hidden" name="ret" value="<?= h($retQs) ?>">
@@ -266,7 +266,9 @@ if ($mode === 'view'):
 endif;
 
 /* List */
-$query = records_normalize_query($fields, $_GET);
+$period = period_range();
+$listSrc = array_merge($_GET, ['from' => $period['from'], 'to' => $period['to']]);
+$query = records_normalize_query($fields, $listSrc);
 $res = $fields ? records_query($cid, $fields, $query) : ['rows' => [], 'capped' => false];
 $total = count($res['rows']);
 $pages = max(1, (int) ceil($total / RECORDS_PER_PAGE));
@@ -274,23 +276,25 @@ $page = min($query['page'], $pages);
 $pageRows = array_slice($res['rows'], ($page - 1) * RECORDS_PER_PAGE, RECORDS_PER_PAGE);
 $scope = desk_view_branch();
 $showBranchCol = $branchesOn && !empty($scope['all']);
+$counts = records_counts($cid);
 
-$stateParams = static function (array $over = []) use ($query): array {
+/** List state as query params: period preset (or custom dates), search, sort, column filters, branch. */
+$stateParams = static function (array $over = []) use ($query, $period): array {
+    $custom = $period['preset'] === 'custom';
     $p = [
+        'range' => in_array($period['preset'], ['all', 'custom'], true) ? '' : $period['preset'],
+        'from' => $custom ? $query['from'] : '',
+        'to' => $custom ? $query['to'] : '',
         'q' => $query['q'],
         'sort' => $query['sort'] === 'created' && $query['dir'] === 'desc' ? '' : $query['sort'],
         'dir' => $query['sort'] === 'created' && $query['dir'] === 'desc' ? '' : $query['dir'],
-        'from' => $query['from'],
-        'to' => $query['to'],
     ];
     foreach ($query['filters'] as $k => $v) {
         $p['f_' . $k] = $v;
     }
-    if (function_exists('desk_view_branch')) {
-        $s = desk_view_branch();
-        if (!empty($s['enabled']) && !empty($s['admin'])) {
-            $p['branch'] = !empty($s['all']) ? '' : (string) $s['id'];
-        }
+    $s = desk_view_branch();
+    if (!empty($s['enabled']) && !empty($s['admin'])) {
+        $p['branch'] = !empty($s['all']) ? '' : (string) $s['id'];
     }
     return array_merge($p, $over);
 };
@@ -298,22 +302,32 @@ $sortLink = static function (string $key) use ($query, $stateParams): string {
     $dir = $query['sort'] === $key && $query['dir'] === 'asc' ? 'desc' : 'asc';
     return records_href($stateParams(['sort' => $key, 'dir' => $dir, 'page' => '']));
 };
-$backState = http_build_query(array_filter($stateParams(['page' => $page > 1 ? (string) $page : '']), static fn ($v): bool => $v !== '' && $v !== null));
-$exportQuery = array_filter($stateParams(), static fn ($v): bool => $v !== '' && $v !== null);
-$hasFilters = $query['q'] !== '' || $query['filters'] || $query['from'] !== '' || $query['to'] !== '';
+$nonEmpty = static fn (array $a): array => array_filter($a, static fn ($v): bool => $v !== '' && $v !== null);
+$backState = http_build_query($nonEmpty($stateParams(['page' => $page > 1 ? (string) $page : ''])));
+$exportQuery = $nonEmpty($stateParams());
+$hasFilters = $query['q'] !== '' || $query['filters'] || $period['preset'] !== 'all';
+$rowRet = static fn (array $q): string => url('records.php?' . http_build_query($backState !== '' ? $q + ['ret' => $backState] : $q));
+$filterKeep = array_merge(function_exists('desk_branch_keep') ? desk_branch_keep() : [], $nonEmpty([
+    'sort' => $query['sort'] === 'created' && $query['dir'] === 'desc' ? '' : $query['sort'],
+    'dir' => $query['sort'] === 'created' && $query['dir'] === 'desc' ? '' : $query['dir'],
+]));
+$chipKeep = $nonEmpty(['q' => $query['q']] + array_combine(
+    array_map(static fn (string $k): string => 'f_' . $k, array_keys($query['filters'])),
+    array_values($query['filters'])
+));
 ?>
 <div class="page-head records-head">
   <div>
     <h1><?= icon('file') ?>Records</h1>
-    <p class="lede">Plain record keeping. Search, sort and filter, then download what you see.</p>
+    <p class="lede">Plain record keeping - search, filter and download what you see.</p>
   </div>
-  <div class="actions page-actions">
+  <div class="actions">
     <?php if ($canExport && $fields): ?>
-      <a class="btn ghost" href="<?= h(url('records_export.php?' . http_build_query($exportQuery + ['type' => 'xlsx']))) ?>"><?= icon('download', 16) ?>Excel</a>
-      <a class="btn ghost" href="<?= h(url('records_export.php?' . http_build_query($exportQuery + ['type' => 'pdf']))) ?>"><?= icon('pdf', 16) ?>PDF</a>
+      <a class="btn ghost" href="<?= h(url('records_export.php?' . http_build_query($exportQuery + ['type' => 'xlsx']))) ?>"><?= icon('download', 16) ?>Export Excel</a>
+      <a class="btn ghost" href="<?= h(url('records_export.php?' . http_build_query($exportQuery + ['type' => 'pdf']))) ?>"><?= icon('pdf', 16) ?>Export PDF</a>
     <?php endif; ?>
     <?php if ($canCreate && $fields): ?>
-      <a class="btn" data-no-list-nav href="<?= h(url('records.php?' . http_build_query(['new' => 1] + ($backState !== '' ? ['ret' => $backState] : [])))) ?>"><?= icon('plus', 16) ?>Create new</a>
+      <a class="btn" data-no-list-nav href="<?= h($rowRet(['new' => 1])) ?>"><?= icon('plus', 16) ?>Create new</a>
     <?php endif; ?>
   </div>
 </div>
@@ -321,81 +335,74 @@ $hasFilters = $query['q'] !== '' || $query['filters'] || $query['from'] !== '' |
 <?php if (!$fields): ?>
   <div class="card pad-form"><p class="empty" style="margin:0">Records has no columns yet. Ask Vellisys to set up the columns for this desk.</p></div>
 <?php else:
-    if (!empty($scope['enabled']) && !empty($scope['admin'])): ?>
-<div class="filter-chips" style="margin:0 0 12px">
-  <a class="chip<?= !empty($scope['all']) ? ' is-on' : '' ?>" href="<?= h(records_href(['branch' => 'all'])) ?>">Every branch</a>
-  <?php foreach (company_all_branches() as $b): ?>
-    <a class="chip<?= empty($scope['all']) && (int) $scope['id'] === (int) $b['id'] ? ' is-on' : '' ?>" href="<?= h(records_href(['branch' => (string) (int) $b['id']])) ?>"><?= h((string) $b['name']) ?></a>
-  <?php endforeach; ?>
-</div>
-    <?php endif;
+    render_desk_branch_chips('records.php', $filterKeep);
+    render_filters('records.php', $filterKeep, [
+        'chip_keep' => $chipKeep,
+        'extra' => static function () use ($query, $fields, $hasFilters, $filterKeep): void {
+            ?>
+        <label class="date-field filter-search">
+          <span>Search</span>
+          <span class="date-input-wrap">
+            <?= icon('search', 16) ?>
+            <input type="search" name="q" value="<?= h($query['q']) ?>" placeholder="Search all columns" maxlength="120" aria-label="Search records">
+          </span>
+        </label>
+            <?php foreach ($fields as $f):
+                if (!in_array((string) $f['type'], ['dropdown', 'yesno'], true)) {
+                    continue;
+                }
+                $fk = 'f_' . $f['field_key'];
+                $opts = $f['type'] === 'yesno' ? ['yes' => 'Yes', 'no' => 'No'] : array_combine((array) $f['options_list'], (array) $f['options_list']);
+                $cur = (string) ($query['filters'][(string) $f['field_key']] ?? '');
+                ?>
+        <label class="date-field">
+          <span><?= h((string) $f['label']) ?></span>
+          <span class="date-input-wrap">
+            <select name="<?= h($fk) ?>" aria-label="<?= h((string) $f['label']) ?>">
+              <option value="">All</option>
+              <?php foreach ($opts as $ov => $ol): ?>
+                <option value="<?= h((string) $ov) ?>" <?= $cur === (string) $ov ? 'selected' : '' ?>><?= h((string) $ol) ?></option>
+              <?php endforeach; ?>
+            </select>
+          </span>
+        </label>
+            <?php endforeach;
+            if ($hasFilters): ?>
+        <a class="btn ghost sm filter-clear" href="<?= h(records_href($filterKeep)) ?>">Clear filters</a>
+            <?php endif;
+        },
+    ]);
     ?>
-<form class="card records-filters" method="get" action="<?= h(url('records.php')) ?>">
-  <?php if (!empty($scope['enabled']) && !empty($scope['admin'])): ?>
-    <input type="hidden" name="branch" value="<?= !empty($scope['all']) ? 'all' : (int) $scope['id'] ?>">
-  <?php endif; ?>
-  <?php if ($query['sort'] !== 'created'): ?>
-    <input type="hidden" name="sort" value="<?= h($query['sort']) ?>"><input type="hidden" name="dir" value="<?= h($query['dir']) ?>">
-  <?php endif; ?>
-  <div class="records-filter-grid">
-    <div class="records-filter-search">
-      <label for="rq">Search</label>
-      <input id="rq" type="search" name="q" value="<?= h($query['q']) ?>" placeholder="Search all columns" maxlength="120">
-    </div>
-    <?php foreach ($fields as $f):
-        if (!in_array((string) $f['type'], ['dropdown', 'yesno'], true)) {
-            continue;
-        }
-        $fk = 'f_' . $f['field_key'];
-        $opts = $f['type'] === 'yesno' ? ['yes' => 'Yes', 'no' => 'No'] : array_combine((array) $f['options_list'], (array) $f['options_list']);
-        $cur = (string) ($query['filters'][(string) $f['field_key']] ?? '');
-        ?>
-      <div>
-        <label for="<?= h($fk) ?>"><?= h((string) $f['label']) ?></label>
-        <select id="<?= h($fk) ?>" name="<?= h($fk) ?>">
-          <option value="">All</option>
-          <?php foreach ($opts as $ov => $ol): ?>
-            <option value="<?= h((string) $ov) ?>" <?= $cur === (string) $ov ? 'selected' : '' ?>><?= h((string) $ol) ?></option>
-          <?php endforeach; ?>
-        </select>
-      </div>
-    <?php endforeach; ?>
-    <div>
-      <label for="rfrom">Added from</label>
-      <input id="rfrom" type="date" name="from" value="<?= h($query['from']) ?>">
-    </div>
-    <div>
-      <label for="rto">Added to</label>
-      <input id="rto" type="date" name="to" value="<?= h($query['to']) ?>">
-    </div>
+
+<div class="docs-extra">
+  <div class="stats records-stats">
+    <div class="card stat"><?= icon('file', 20) ?><span><?= $hasFilters ? 'Showing' : 'Records' ?></span><strong><?= (int) $total ?></strong></div>
+    <div class="card stat"><?= icon('plus', 20) ?><span>Added today</span><strong><?= (int) $counts['today'] ?></strong></div>
+    <div class="card stat"><?= icon('calendar', 20) ?><span>This month</span><strong><?= (int) $counts['month'] ?></strong></div>
   </div>
-  <div class="records-filter-actions">
-    <button class="btn" type="submit"><?= icon('search', 16) ?>Apply</button>
-    <?php if ($hasFilters): ?><a class="btn ghost" href="<?= h(records_href(array_filter(['branch' => !empty($scope['enabled']) && !empty($scope['admin']) ? (!empty($scope['all']) ? 'all' : (string) $scope['id']) : '']))) ?>">Clear</a><?php endif; ?>
-    <span class="muted records-count"><?= (int) $total ?> record<?= $total === 1 ? '' : 's' ?></span>
-  </div>
-</form>
+</div>
 
 <?php if ($res['capped']): ?>
   <p class="hint" style="margin:0 0 10px">Showing the newest <?= (int) RECORDS_SCAN_LIMIT ?> records. Use search or dates to narrow down.</p>
 <?php endif; ?>
 
-<div class="card records-card">
+<div class="card">
   <?php if (!$pageRows): ?>
-    <p class="empty" style="padding:22px">
+    <p class="empty">
       <?= $hasFilters ? 'No records match those filters.' : 'No records yet.' ?>
-      <?php if ($canCreate && !$hasFilters): ?> Use Create new to add the first one.<?php endif; ?>
+      <?php if ($canCreate && !$hasFilters): ?> <a href="<?= h($rowRet(['new' => 1])) ?>" data-no-list-nav>Create new</a>.<?php endif; ?>
     </p>
   <?php else: ?>
-  <div class="table-scroll records-scroll">
-    <table class="grid records-table">
+  <div class="table-scroll">
+    <table class="grid records-table"<?= $page > 1 ? ' style="counter-reset: grid-row ' . (int) (($page - 1) * RECORDS_PER_PAGE) . '"' : '' ?>>
       <thead>
         <tr>
           <?php foreach ($tableFields as $f):
               $fk = (string) $f['field_key'];
               $on = $query['sort'] === $fk;
+              $right = $f['type'] === 'number';
               ?>
-            <th aria-sort="<?= $on ? ($query['dir'] === 'asc' ? 'ascending' : 'descending') : 'none' ?>">
+            <th<?= $right ? ' class="right"' : '' ?> aria-sort="<?= $on ? ($query['dir'] === 'asc' ? 'ascending' : 'descending') : 'none' ?>">
               <a class="records-sort<?= $on ? ' is-on' : '' ?>" href="<?= h($sortLink($fk)) ?>"><?= h((string) $f['label']) ?><?= $on ? ($query['dir'] === 'asc' ? ' &#9650;' : ' &#9660;') : '' ?></a>
             </th>
           <?php endforeach; ?>
@@ -403,7 +410,7 @@ $hasFilters = $query['q'] !== '' || $query['filters'] || $query['from'] !== '' |
           <th aria-sort="<?= $query['sort'] === 'created' ? ($query['dir'] === 'asc' ? 'ascending' : 'descending') : 'none' ?>">
             <a class="records-sort<?= $query['sort'] === 'created' ? ' is-on' : '' ?>" href="<?= h($sortLink('created')) ?>">Added<?= $query['sort'] === 'created' ? ($query['dir'] === 'asc' ? ' &#9650;' : ' &#9660;') : '' ?></a>
           </th>
-          <th class="records-actions-head">Actions</th>
+          <th>Actions</th>
         </tr>
       </thead>
       <tbody>
@@ -411,19 +418,19 @@ $hasFilters = $query['q'] !== '' || $query['filters'] || $query['from'] !== '' |
             $rid = (int) $r['id'];
             $rTitle = records_title($fields, $r['values'], $rid);
             ?>
-          <tr>
+          <tr id="list-row-<?= $rid ?>" data-list-row="<?= $rid ?>">
             <?php foreach ($tableFields as $f):
                 $shown = records_display_value($f, (string) ($r['values'][(string) $f['field_key']] ?? ''));
                 ?>
-              <td class="records-cell<?= $f['type'] === 'number' ? ' right' : '' ?>" title="<?= h($shown) ?>"><?= $shown !== '' ? h($shown) : '-' ?></td>
+              <td<?= $f['type'] === 'number' ? ' class="right mono"' : '' ?> title="<?= h($shown) ?>"><?= $shown !== '' ? h($shown) : '-' ?></td>
             <?php endforeach; ?>
-            <?php if ($showBranchCol): ?><td class="records-cell"><?= h(company_branch_label((int) ($r['branch_id'] ?? 0))) ?></td><?php endif; ?>
+            <?php if ($showBranchCol): ?><td><?= h(company_branch_label((int) ($r['branch_id'] ?? 0))) ?></td><?php endif; ?>
             <td class="date-cell"><?= h(format_date(substr((string) $r['created_at'], 0, 10))) ?></td>
             <td class="row-actions records-row-actions">
               <div class="actions">
-                <a class="btn sm icon-only" data-no-list-nav href="<?= h(url('records.php?' . http_build_query(['record' => $rid] + ($backState !== '' ? ['ret' => $backState] : [])))) ?>" title="Open" aria-label="Open record: <?= h($rTitle) ?>"><?= icon('eye', 18) ?></a>
+                <a class="btn sm icon-only" data-no-list-nav href="<?= h($rowRet(['record' => $rid])) ?>" title="Open" aria-label="Open record: <?= h($rTitle) ?>"><?= icon('eye', 18) ?></a>
                 <?php if ($canEdit): ?>
-                  <a class="btn ghost sm icon-only" data-no-list-nav href="<?= h(url('records.php?' . http_build_query(['edit' => $rid] + ($backState !== '' ? ['ret' => $backState] : [])))) ?>" title="Edit" aria-label="Edit record: <?= h($rTitle) ?>"><?= icon('pencil', 18) ?></a>
+                  <a class="btn ghost sm icon-only" data-no-list-nav href="<?= h($rowRet(['edit' => $rid])) ?>" title="Edit" aria-label="Edit record: <?= h($rTitle) ?>"><?= icon('pencil', 18) ?></a>
                 <?php endif; ?>
                 <?php if ($canDelete): ?>
                   <form method="post" action="<?= h(url('records.php')) ?>" onsubmit="return confirm('Delete this record? This cannot be undone.');">

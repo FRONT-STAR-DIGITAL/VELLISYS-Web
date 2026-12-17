@@ -19,7 +19,8 @@ if (!$fields) {
     redirect('records.php');
 }
 
-$query = records_normalize_query($fields, $_GET);
+$period = period_range();
+$query = records_normalize_query($fields, array_merge($_GET, ['from' => $period['from'], 'to' => $period['to']]));
 $res = records_query($cid, $fields, $query);
 $scope = desk_view_branch();
 $withBranch = !empty($scope['enabled']) && !empty($scope['all']);

@@ -164,7 +164,22 @@ $check(!str_contains($page, '|raw') && substr_count($page, 'h($rTitle)') >= 3, '
 /* Mobile tap targets and compact layout */
 $check(preg_match('/\.records-table td\.records-row-actions \.actions > \.btn\.icon-only,[^}]*width: 36px/', $css) === 1, 'desktop icon buttons are 36px');
 $check(preg_match('/@media \(max-width: 720px\) \{\s*\.records-table td\.records-row-actions \.actions > \.btn\.icon-only,[^}]*width: 44px/', $css) === 1, 'mobile icon buttons are 44px');
-$check(preg_match('/records-actions-head,\s*\.records-table td\.records-row-actions \{\s*position: sticky;\s*right: 0/', $css) === 1, 'actions stay reachable in the scrolling mobile table');
+$check(!str_contains($css, 'records-actions-head') && !preg_match('/\.records-table[^{]*\{[^}]*position: sticky/', $css), 'actions are a normal last column, not a sticky overlay');
+$check(!preg_match('/\.records-head > div:first-child \{[^}]*flex: 1 1/', $css), 'title block has no flex-basis (it became a tall gap in the stacked mobile header)');
+
+/* List follows the Receipts page pattern */
+$helpers = $src('includes/helpers.php');
+$check(str_contains($page, "render_filters('records.php'") && str_contains($helpers, "is_callable(\$opts['extra']"), 'list reuses the shared period filter (chips, From/To with calendar icons, Apply)');
+$check(str_contains($page, "render_desk_branch_chips('records.php'"), 'list reuses the shared branch chips');
+$check(str_contains($page, 'class="docs-extra"') && str_contains($page, 'class="card stat"') && str_contains($page, 'Added today'), 'list has the same summary stat cards');
+$check(str_contains($page, '<table class="grid records-table"') && str_contains($page, 'class="table-scroll"') && !str_contains($page, 'records-scroll'), 'list uses the shared table and scroll wrapper');
+$check(str_contains($page, 'data-list-row="<?= $rid ?>"') && str_contains($page, 'id="list-row-<?= $rid ?>"'), 'rows carry list restore ids');
+$check(str_contains($page, 'Export Excel') && str_contains($page, 'Export PDF') && str_contains($page, 'Create new') && str_contains($page, "icon('file') ?>Records"), 'header has icon, title and Export Excel / Export PDF / Create new');
+$check(!str_contains($page, 'records-filters') && !str_contains($page, 'Added from'), 'old custom filter card is gone');
+$check(str_contains($page, "'range' =>") && str_contains($page, "period_range()"), 'list state carries the period preset');
+$check(str_contains($src('records_export.php'), 'period_range()'), 'download honours the period chips');
+$check(str_contains($recLib, 'function records_counts('), 'stat counts helper exists');
+$check(str_contains($css, '.filters .filter-dates.filter-extra') && str_contains($css, '.filters.has-extra .filter-apply { order: 6; }'), 'extra filter row has its own layout');
 
 /* Admin builder */
 $check(str_contains($admin, 'require_platform()') && str_contains($admin, 'csrf_check()'), 'admin builder is super admin only with CSRF');

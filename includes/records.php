@@ -862,6 +862,25 @@ function records_pdf_bytes(array $brand, string $title, string $subtitle, array 
 
 /* ── Desk URLs ── */
 
+/** @return array{total:int,today:int,month:int} Added counts for the whole desk (current branch view), ignoring list filters. */
+function records_counts(int $companyId): array
+{
+    $today = today();
+    $monthStart = date('Y-m-01', strtotime($today));
+    $sql = 'SELECT COUNT(*) AS total, SUM(created_at >= ?) AS today, SUM(created_at >= ?) AS month
+            FROM company_records WHERE company_id = ?';
+    $types = 'ssi';
+    $params = [$today . ' 00:00:00', $monthStart . ' 00:00:00', $companyId];
+    if (function_exists('desk_branch_sql')) {
+        [$bSql, $bTypes, $bArgs] = desk_branch_sql('branch_id');
+        $sql .= $bSql;
+        $types .= $bTypes;
+        $params = array_merge($params, $bArgs);
+    }
+    $row = db_one($sql, $types, $params) ?: [];
+    return ['total' => (int) ($row['total'] ?? 0), 'today' => (int) ($row['today'] ?? 0), 'month' => (int) ($row['month'] ?? 0)];
+}
+
 function records_href(array $extra = []): string
 {
     $extra = array_filter($extra, static fn ($v): bool => $v !== '' && $v !== null && $v !== []);

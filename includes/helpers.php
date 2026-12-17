@@ -4631,9 +4631,11 @@ function period_sql(string $column = 'd.date'): array
 function render_filters(string $action, array $keep = [], array $opts = []): void
 {
     $p = period_range();
-    $qs = static function (array $extra) use ($keep): string {
-        return http_build_query(array_merge($keep, $extra));
+    $chipKeep = is_array($opts['chip_keep'] ?? null) ? $opts['chip_keep'] : [];
+    $qs = static function (array $extra) use ($keep, $chipKeep): string {
+        return http_build_query(array_merge($keep, $chipKeep, $extra));
     };
+    $extraFields = is_callable($opts['extra'] ?? null) ? $opts['extra'] : null;
     $chips = [
         'today' => 'Today',
         'this_week' => 'This week',
@@ -4653,7 +4655,7 @@ function render_filters(string $action, array $keep = [], array $opts = []): voi
     $live = !empty($opts['live']);
     $sideChips = is_array($opts['side_chips'] ?? null) ? $opts['side_chips'] : [];
     ?>
-    <form class="filters<?= $live ? ' is-live' : '' ?>" method="get" action="<?= h(url($action)) ?>"<?= $live ? ' data-live-filters' : '' ?>>
+    <form class="filters<?= $live ? ' is-live' : '' ?><?= $extraFields ? ' has-extra' : '' ?>" method="get" action="<?= h(url($action)) ?>"<?= $live ? ' data-live-filters' : '' ?>>
       <?php foreach ($keep as $k => $v): ?>
         <input type="hidden" name="<?= h((string) $k) ?>" value="<?= h((string) $v) ?>">
       <?php endforeach; ?>
@@ -4692,6 +4694,9 @@ function render_filters(string $action, array $keep = [], array $opts = []): voi
           </span>
         </label>
       </div>
+      <?php if ($extraFields): ?>
+        <div class="filter-dates filter-extra"><?php $extraFields(); ?></div>
+      <?php endif; ?>
       <button class="btn ghost sm filter-apply" type="submit">Apply</button>
     </form>
     <?php
