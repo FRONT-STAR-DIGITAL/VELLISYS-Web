@@ -424,10 +424,7 @@ $settings_save = static function () use (&$settingsView, $settingsIsAll): void {
     $sec = $settingsIsAll ? 'all' : $settingsView;
     $meta = function_exists('settings_section_meta') ? settings_section_meta($sec) : null;
     $label = $sec === 'all' ? 'settings' : (string) (($meta['label'] ?? '') !== '' ? $meta['label'] : 'settings');
-    echo '<input type="hidden" name="settings_section" value="' . h($sec) . '">';
-    echo '<div class="actions settings-section-save"><button class="btn" type="submit" name="action" value="save_brand">'
-        . icon('check', 14) . 'Save ' . h($label)
-        . '</button></div>';
+    settings_render_save_row($sec, $label);
 };
 layout_start('Settings', $user);
 if ($settingsIsHome) {

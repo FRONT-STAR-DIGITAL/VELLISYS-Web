@@ -626,7 +626,7 @@ function layout_admin_start(string $title, array $user): void
   <style>:root { <?= product_css_vars() ?> }</style>
   <?php render_nav_boot_script(); ?>
 </head>
-<body class="desk-body admin-body">
+<body class="desk-body admin-body<?= $here === 'admin_settings.php' ? ' settings-page' : '' ?>">
 <?php render_page_loader(); ?>
 <div class="app">
   <div class="nav-scrim" data-nav-scrim hidden></div>

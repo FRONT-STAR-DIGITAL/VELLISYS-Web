@@ -98,6 +98,7 @@ require_once ROOT_PATH . '/includes/efris.php';
 require_once ROOT_PATH . '/includes/pesapal.php';
 require_once ROOT_PATH . '/includes/renewal.php';
 require_once ROOT_PATH . '/includes/settings_ui.php';
+require_once ROOT_PATH . '/includes/admin_settings_ui.php';
 require_once ROOT_PATH . '/includes/join.php';
 require_once ROOT_PATH . '/includes/self_register.php';
 require_once ROOT_PATH . '/includes/onboard.php';

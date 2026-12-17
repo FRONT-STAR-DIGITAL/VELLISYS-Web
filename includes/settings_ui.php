@@ -274,9 +274,19 @@ function settings_redirect_section(string $section, array $extra = []): void
     redirect(settings_section_url($section, $extra));
 }
 
-function settings_render_landing(): void
+/**
+ * Grouped landing rows. Company Settings uses the defaults; Super admin Settings passes its own
+ * groups, a row-URL builder and the All Settings URL.
+ *
+ * @param list<array{title:string, rows:list<array<string,string>>}>|null $groups
+ * @param array{url?:callable, all_url?:string, legacy_hash?:bool, home_class?:string} $opts
+ */
+function settings_render_landing(?array $groups = null, array $opts = []): void
 {
-    $groups = settings_landing_groups();
+    $groups = $groups ?? settings_landing_groups();
+    $rowUrl = $opts['url'] ?? static fn (string $key): string => settings_section_url($key);
+    $allUrl = (string) ($opts['all_url'] ?? settings_section_url('all'));
+    $legacyHash = $opts['legacy_hash'] ?? true;
     ?>
 <div class="settings-home">
   <?php foreach ($groups as $group): ?>
@@ -284,7 +294,7 @@ function settings_render_landing(): void
       <h2 class="settings-group-title"><?= h($group['title']) ?></h2>
       <div class="settings-rows" role="list">
         <?php foreach ($group['rows'] as $row): ?>
-          <a class="settings-row" role="listitem" href="<?= h(settings_section_url($row['key'])) ?>">
+          <a class="settings-row" role="listitem" href="<?= h($rowUrl($row['key'])) ?>">
             <span class="settings-row-icon" aria-hidden="true"><?= icon($row['icon'], 20) ?></span>
             <span class="settings-row-text">
               <span class="settings-row-label"><?= h($row['label']) ?></span>
@@ -301,7 +311,7 @@ function settings_render_landing(): void
 
   <section class="settings-group" aria-label="All Settings">
     <div class="settings-rows" role="list">
-      <a class="settings-row settings-row-all" role="listitem" href="<?= h(settings_section_url('all')) ?>">
+      <a class="settings-row settings-row-all" role="listitem" href="<?= h($allUrl) ?>">
         <span class="settings-row-icon" aria-hidden="true"><?= icon('settings', 20) ?></span>
         <span class="settings-row-text">
           <span class="settings-row-label">All Settings</span>
@@ -312,6 +322,7 @@ function settings_render_landing(): void
     </div>
   </section>
 </div>
+<?php if ($legacyHash): ?>
 <script>
 (function () {
   // Old deep links settings.php#finances → focused section.
@@ -329,17 +340,27 @@ function settings_render_landing(): void
   location.replace(base + '?section=' + encodeURIComponent(key));
 })();
 </script>
+<?php endif; ?>
     <?php
 }
 
-function settings_render_section_head(string $section): void
+/** Per-section Save row (same markup on company and Super admin Settings). */
+function settings_render_save_row(string $section, string $label): void
 {
-    $meta = settings_section_meta($section) ?: [
+    echo '<input type="hidden" name="settings_section" value="' . h($section) . '">';
+    echo '<div class="actions settings-section-save"><button class="btn" type="submit" name="action" value="save_brand">'
+        . icon('check', 14) . 'Save ' . h($label)
+        . '</button></div>';
+}
+
+function settings_render_section_head(string $section, ?array $meta = null, ?string $back = null): void
+{
+    $meta = $meta ?? settings_section_meta($section) ?: [
         'label' => 'Settings',
         'icon' => 'settings',
         'desc' => '',
     ];
-    $back = settings_section_url('');
+    $back = $back ?? settings_section_url('');
     ?>
 <div class="settings-subhead">
   <a class="settings-back" href="<?= h($back) ?>" data-settings-home="<?= h($back) ?>"><?= icon('arrow-left', 18) ?><span>Settings</span></a>

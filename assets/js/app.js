@@ -3500,7 +3500,7 @@ document.addEventListener('click', function (e) {
 
   function isSettingsLandingUrl(url) {
     try {
-      if (!url || scriptBase(url.pathname) !== 'settings.php') return false;
+      if (!url || !/^(admin_)?settings\.php$/.test(scriptBase(url.pathname))) return false;
       var section = String(url.searchParams.get('section') || '').trim();
       return section === '' || section === 'home' || section === 'menu';
     } catch (e) {
