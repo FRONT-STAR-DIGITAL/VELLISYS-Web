@@ -8,7 +8,7 @@ $probe = $id > 0
     ? db_one('SELECT id, company_id, number FROM documents WHERE id = ?', 'i', [$id])
     : null;
 
-if (!$probe || !hash_equals(document_share_token($probe), $token)) {
+if (!$probe || !document_share_token_valid($probe, $token)) {
     http_response_code(404);
     ?>
 <!DOCTYPE html>

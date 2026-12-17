@@ -6,7 +6,7 @@ $id = (int) ($_GET['id'] ?? 0);
 $token = (string) ($_GET['t'] ?? '');
 $company = $id > 0 ? db_one('SELECT * FROM companies WHERE id = ?', 'i', [$id]) : null;
 
-if (!$company || !hash_equals(payment_receipt_share_token($company), $token) || !company_expires_on($company)) {
+if (!$company || !payment_receipt_token_valid($company, $token) || !company_expires_on($company)) {
     http_response_code(404);
     ?>
 <!DOCTYPE html>

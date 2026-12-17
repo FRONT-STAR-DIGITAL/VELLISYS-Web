@@ -35,24 +35,38 @@ function folio_auth_cookie_name(): string
     return 'vellisys_auth';
 }
 
-function folio_auth_secret(): string
+function folio_auth_secret(bool $legacy = false): string
 {
-    static $secret = null;
-    if (is_string($secret)) {
-        return $secret;
+    static $derived = null;
+    if (!$legacy) {
+        $env = getenv('FOLIO_AUTH_SECRET');
+        if (is_string($env) && $env !== '') {
+            return $env;
+        }
     }
-    $env = getenv('FOLIO_AUTH_SECRET');
-    if (is_string($env) && $env !== '') {
-        $secret = $env;
-        return $secret;
+    if (is_string($derived)) {
+        return $derived;
     }
     try {
         $cfg = require ROOT_PATH . '/config/database.php';
-        $secret = hash('sha256', 'vellisys-auth|' . ($cfg['name'] ?? '') . '|' . ($cfg['user'] ?? '') . '|' . ($cfg['pass'] ?? ''));
+        $derived = hash('sha256', 'vellisys-auth|' . ($cfg['name'] ?? '') . '|' . ($cfg['user'] ?? '') . '|' . ($cfg['pass'] ?? ''));
     } catch (Throwable $e) {
-        $secret = hash('sha256', 'vellisys-auth|' . ROOT_PATH);
+        $derived = hash('sha256', 'vellisys-auth|' . ROOT_PATH);
     }
-    return $secret;
+    return $derived;
+}
+
+/**
+ * Cookies signed before FOLIO_AUTH_SECRET was set stay valid so nobody is signed out; they are re-signed
+ * with the new secret the next time they are used. Set FOLIO_AUTH_LEGACY=0 once that has happened.
+ */
+function folio_auth_legacy_allowed(): bool
+{
+    $env = getenv('FOLIO_AUTH_SECRET');
+    if (!is_string($env) || $env === '') {
+        return false;
+    }
+    return !in_array(strtolower(trim((string) getenv('FOLIO_AUTH_LEGACY'))), ['0', 'false', 'no', 'off'], true);
 }
 
 /**
@@ -277,7 +291,10 @@ function folio_auth_token_parse(string $raw): ?array
     $payload = $uid . '|' . $exp;
     $expect = hash_hmac('sha256', $payload, folio_auth_secret());
     if (!hash_equals($expect, $sig)) {
-        return null;
+        $legacyOk = folio_auth_legacy_allowed() && hash_equals(hash_hmac('sha256', $payload, folio_auth_secret(true)), $sig);
+        if (!$legacyOk) {
+            return null;
+        }
     }
     $expTs = (int) $exp;
     if ($expTs < time() - 60) {

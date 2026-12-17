@@ -1580,23 +1580,42 @@ function payment_receipt_period_label(array $company): string
     return $bits !== [] ? implode(' · ', $bits) : '-';
 }
 
-function payment_receipt_share_secret(): string
+function payment_receipt_share_secret(bool $legacy = false): string
 {
-    static $secret = null;
-    if ($secret !== null) {
-        return $secret;
+    static $old = null;
+    if (!$legacy) {
+        $strong = folio_app_secret('pay-receipt');
+        if ($strong !== '') {
+            return $strong;
+        }
+    }
+    if ($old !== null) {
+        return $old;
     }
     $cfg = @include ROOT_PATH . '/config/database.php';
-    $secret = hash('sha256', 'vellisys-pay-receipt|' . (is_array($cfg) ? (($cfg['name'] ?? '') . '|' . ($cfg['user'] ?? '')) : 'local'));
-    return $secret;
+    $old = hash('sha256', 'vellisys-pay-receipt|' . (is_array($cfg) ? (($cfg['name'] ?? '') . '|' . ($cfg['user'] ?? '')) : 'local'));
+    return $old;
 }
 
-function payment_receipt_share_token(array $company): string
+function payment_receipt_share_token(array $company, bool $legacy = false): string
 {
     $id = (int) ($company['id'] ?? 0);
     $from = (string) ($company['paid_from'] ?? '');
     $paid = number_format(company_fee_paid($company), 2, '.', '');
-    return hash_hmac('sha256', $id . ':' . $from . ':' . $paid, payment_receipt_share_secret());
+    return hash_hmac('sha256', $id . ':' . $from . ':' . $paid, payment_receipt_share_secret($legacy));
+}
+
+function payment_receipt_token_valid(array $company, string $token): bool
+{
+    $token = trim($token);
+    if ($token === '') {
+        return false;
+    }
+    if (hash_equals(payment_receipt_share_token($company), $token)) {
+        return true;
+    }
+    return folio_app_secret('pay-receipt') !== '' && folio_legacy_tokens_allowed()
+        && hash_equals(payment_receipt_share_token($company, true), $token);
 }
 
 function payment_receipt_share_url(array $company): string

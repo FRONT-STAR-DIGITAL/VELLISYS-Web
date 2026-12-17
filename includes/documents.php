@@ -1580,19 +1580,49 @@ function load_document(int $id): ?array
     return $doc ? hydrate_document($doc) : null;
 }
 
-function document_share_secret(): string
+function document_share_secret(bool $legacy = false): string
 {
-    static $secret = null;
-    if ($secret === null) {
-        $cfg = require ROOT_PATH . '/config/database.php';
-        $secret = hash('sha256', ($cfg['name'] ?? 'folio') . '|' . ($cfg['user'] ?? 'root') . '|vellisys-doc-share');
+    static $old = null;
+    if (!$legacy) {
+        $strong = folio_app_secret('doc-share');
+        if ($strong !== '') {
+            return $strong;
+        }
     }
-    return $secret;
+    if ($old === null) {
+        $cfg = require ROOT_PATH . '/config/database.php';
+        $old = hash('sha256', ($cfg['name'] ?? 'folio') . '|' . ($cfg['user'] ?? 'root') . '|vellisys-doc-share');
+    }
+    return $old;
 }
 
-function document_share_token(array $doc): string
+function document_share_token(array $doc, bool $legacy = false): string
 {
-    return hash_hmac('sha256', (int) ($doc['id'] ?? 0) . ':' . (int) ($doc['company_id'] ?? 0) . ':' . (string) ($doc['number'] ?? ''), document_share_secret());
+    return hash_hmac('sha256', (int) ($doc['id'] ?? 0) . ':' . (int) ($doc['company_id'] ?? 0) . ':' . (string) ($doc['number'] ?? ''), document_share_secret($legacy));
+}
+
+/** Tokens a link may carry: the current one, plus the legacy one while old links are still accepted. */
+function document_share_token_candidates(array $doc): array
+{
+    $list = [document_share_token($doc)];
+    if (folio_app_secret('doc-share') !== '' && folio_legacy_tokens_allowed()) {
+        $list[] = document_share_token($doc, true);
+    }
+    return $list;
+}
+
+function document_share_token_valid(array $doc, string $token): bool
+{
+    $token = trim($token);
+    if ($token === '') {
+        return false;
+    }
+    foreach (document_share_token_candidates($doc) as $expect) {
+        if (hash_equals($expect, $token)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 /** Short token for QR payloads - fewer modules ⇒ thicker printed dots on thermal. */
@@ -1604,17 +1634,21 @@ function document_share_token_short(array $doc): string
 /** Accept full HMAC or a 16-63 char prefix (QR / short links). */
 function document_share_token_matches(array $doc, string $token): bool
 {
-    $expect = document_share_token($doc);
     $token = trim($token);
-    if ($expect === '' || $token === '') {
+    if ($token === '') {
         return false;
     }
-    if (hash_equals($expect, $token)) {
-        return true;
-    }
-    $n = strlen($token);
-    if ($n >= 16 && $n < strlen($expect)) {
-        return hash_equals(substr($expect, 0, $n), $token);
+    foreach (document_share_token_candidates($doc) as $expect) {
+        if ($expect === '') {
+            continue;
+        }
+        if (hash_equals($expect, $token)) {
+            return true;
+        }
+        $n = strlen($token);
+        if ($n >= 16 && $n < strlen($expect) && hash_equals(substr($expect, 0, $n), $token)) {
+            return true;
+        }
     }
     return false;
 }

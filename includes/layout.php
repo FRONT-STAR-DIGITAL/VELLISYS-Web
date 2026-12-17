@@ -742,6 +742,10 @@ function layout_admin_start(string $title, array $user): void
     <?php if ($flash): ?>
       <div class="flash flash-<?= h($flash['type']) ?>"><?= $flash['type'] === 'ok' ? icon('check', 16) : icon('alert', 16) ?><?= h($flash['text']) ?></div>
     <?php endif; ?>
+    <?php $envWarn = function_exists('folio_is_live_host') && folio_is_live_host() ? folio_security_env_warnings() : []; ?>
+    <?php if ($envWarn): ?>
+      <div class="flash flash-err"><?= icon('alert', 16) ?>Security setup: these host settings are not set yet - <?= h(implode(', ', $envWarn)) ?>. Add them in Dokploy (Environment) and redeploy. The app keeps working in the meantime.</div>
+    <?php endif; ?>
     <div class="content">
 <?php
 }

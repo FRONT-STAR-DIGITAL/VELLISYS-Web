@@ -7480,6 +7480,46 @@ function visitor_ip_hash(): string
     return hash('sha256', $ip . '|' . $secret);
 }
 
+/**
+ * Server-side secret for new share, verify and receipt links. Empty until FOLIO_APP_SECRET is set in the
+ * host env; links made before that keep working because the old derivation stays accepted (see
+ * folio_legacy_tokens_allowed()).
+ */
+function folio_app_secret(string $purpose): string
+{
+    $env = getenv('FOLIO_APP_SECRET');
+    if (!is_string($env) || strlen($env) < 16) {
+        return '';
+    }
+    return hash_hmac('sha256', 'vellisys-' . $purpose, $env);
+}
+
+/** Old links and printed QR codes use the legacy token. Set FOLIO_SHARE_LEGACY=0 to stop accepting them. */
+function folio_legacy_tokens_allowed(): bool
+{
+    $v = strtolower(trim((string) getenv('FOLIO_SHARE_LEGACY')));
+    return !in_array($v, ['0', 'false', 'no', 'off'], true);
+}
+
+/** Names (never values) of host env vars that are not set yet. Shown to platform admins and logged once a day. */
+function folio_security_env_warnings(): array
+{
+    $missing = [];
+    foreach (['FOLIO_AUTH_SECRET', 'FOLIO_APP_SECRET', 'FOLIO_VAULT_KEY'] as $name) {
+        $v = getenv($name);
+        if (!is_string($v) || strlen($v) < 16) {
+            $missing[] = $name;
+        }
+    }
+    return array_merge($missing, folio_hardcoded_secret_warnings());
+}
+
+/** Filled in by config files that still fall back to a built-in value. */
+function folio_hardcoded_secret_warnings(): array
+{
+    return [];
+}
+
 /** One line in the server log (Docker stderr / Dokploy logs) for security-relevant events. Never pass secrets. */
 function security_log(string $event, string $detail = ''): void
 {

@@ -3823,28 +3823,38 @@ function sales_render_lead_contact(array $lead, array $opts = []): void
     <?php
 }
 
-function sales_vault_key(): string
+function sales_vault_key(bool $legacy = false): string
 {
-    $secret = getenv('FOLIO_VAULT_KEY') ?: (defined('ROOT_PATH') ? ROOT_PATH . '|vellisys-vault' : 'vellisys-vault');
-    return hash('sha256', $secret, true);
+    $env = getenv('FOLIO_VAULT_KEY');
+    if (!$legacy && is_string($env) && strlen($env) >= 16) {
+        return hash('sha256', $env, true);
+    }
+    return hash('sha256', defined('ROOT_PATH') ? ROOT_PATH . '|vellisys-vault' : 'vellisys-vault', true);
 }
 
+/** New entries carry a v2: marker when FOLIO_VAULT_KEY is set; older entries keep opening with the built-in key. */
 function sales_vault_encrypt(string $plain): string
 {
+    $strong = sales_vault_key() !== sales_vault_key(true);
     $iv = random_bytes(16);
     $cipher = openssl_encrypt($plain, 'AES-256-CBC', sales_vault_key(), OPENSSL_RAW_DATA, $iv);
-    return base64_encode($iv . $cipher);
+    return ($strong ? 'v2:' : '') . base64_encode($iv . $cipher);
 }
 
 function sales_vault_decrypt(string $blob): string
 {
+    $legacy = true;
+    if (str_starts_with($blob, 'v2:')) {
+        $legacy = false;
+        $blob = substr($blob, 3);
+    }
     $raw = base64_decode($blob, true);
     if ($raw === false || strlen($raw) < 17) {
         return '';
     }
     $iv = substr($raw, 0, 16);
     $cipher = substr($raw, 16);
-    $plain = openssl_decrypt($cipher, 'AES-256-CBC', sales_vault_key(), OPENSSL_RAW_DATA, $iv);
+    $plain = openssl_decrypt($cipher, 'AES-256-CBC', sales_vault_key($legacy), OPENSSL_RAW_DATA, $iv);
     return $plain === false ? '' : $plain;
 }
 
