@@ -77,7 +77,7 @@ function pesapal_token(): array
         }
     }
     $cfg = pesapal_config();
-    if ((string) $cfg['consumer_key'] === '' || (string) $cfg['consumer_secret'] === '') {
+    if (!pesapal_configured()) {
         security_log('pesapal_keys_missing');
         return ['ok' => false, 'error' => 'Online payment is not switched on yet. Please contact Vellisys support.'];
     }
