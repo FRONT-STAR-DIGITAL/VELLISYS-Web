@@ -17,6 +17,7 @@ if (!$company) {
     redirect('admin_companies.php');
 }
 
+security_log('platform_enter_desk', 'company=' . $id);
 $_SESSION['acting_company_id'] = $id;
 $_SESSION['company_id'] = $id;
 flash('Working the desk for ' . $company['name'] . '. You can convert quotes, take receipts, and edit documents.');

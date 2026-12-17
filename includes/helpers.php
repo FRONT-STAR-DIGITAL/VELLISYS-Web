@@ -7439,12 +7439,96 @@ function company_notice_email(int $companyId, array $brand = [], array $members 
     return ['email' => $email, 'name' => $name];
 }
 
+/**
+ * Real visitor address. Behind a proxy (Traefik) REMOTE_ADDR is the proxy itself, so the forwarded
+ * header is read only when the direct peer is a private or loopback address, and only the rightmost
+ * public entry (the one our own proxy appended) is trusted.
+ */
+function folio_client_ip(): string
+{
+    $remote = (string) ($_SERVER['REMOTE_ADDR'] ?? '');
+    $isPublic = static fn (string $ip): bool => filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) !== false;
+    if ($remote === '' || $isPublic($remote)) {
+        return $remote;
+    }
+    $chain = [];
+    foreach (['HTTP_X_FORWARDED_FOR'] as $key) {
+        foreach (explode(',', (string) ($_SERVER[$key] ?? '')) as $part) {
+            $part = trim($part);
+            if ($part !== '') {
+                $chain[] = $part;
+            }
+        }
+    }
+    for ($i = count($chain) - 1; $i >= 0; $i--) {
+        if ($isPublic($chain[$i])) {
+            return $chain[$i];
+        }
+    }
+    $real = trim((string) ($_SERVER['HTTP_X_REAL_IP'] ?? ''));
+    if ($real !== '' && $isPublic($real)) {
+        return $real;
+    }
+    return $remote;
+}
+
 function visitor_ip_hash(): string
 {
-    $ip = (string) ($_SERVER['REMOTE_ADDR'] ?? '');
+    $ip = folio_client_ip();
     $cfg = require ROOT_PATH . '/config/database.php';
     $secret = hash('sha256', ($cfg['name'] ?? 'folio') . '|' . ($cfg['user'] ?? 'root') . '|vellisys-ask');
     return hash('sha256', $ip . '|' . $secret);
+}
+
+/** One line in the server log (Docker stderr / Dokploy logs) for security-relevant events. Never pass secrets. */
+function security_log(string $event, string $detail = ''): void
+{
+    $user = function_exists('current_user') && !empty($_SESSION['user_id']) ? (int) $_SESSION['user_id'] : 0;
+    $line = 'VELLISYS_SECURITY event=' . preg_replace('/[^a-z0-9_]/i', '', $event)
+        . ' ip=' . preg_replace('/[^0-9a-f:.]/i', '', folio_client_ip())
+        . ' user=' . $user
+        . ($detail !== '' ? ' ' . preg_replace('/[\r\n\t]+/', ' ', mb_substr($detail, 0, 300)) : '');
+    error_log($line);
+}
+
+/** Bucket name that is safe for a file name and does not store the raw value. */
+function folio_rate_bucket(string $prefix, string $value): string
+{
+    return preg_replace('/[^a-z0-9_-]/i', '', $prefix) . '-' . substr(hash('sha256', strtolower($value)), 0, 16);
+}
+
+function folio_ip_rate_clear(string $bucket): void
+{
+    $file = folio_ip_rate_file($bucket);
+    if (is_file($file)) {
+        @unlink($file);
+    }
+}
+
+/**
+ * Sign-in throttle: keyed on account + visitor address so one person guessing cannot lock out
+ * colleagues, with a much higher ceiling per address for shared offices. Only failures count.
+ */
+function login_rate_blocked(string $email): bool
+{
+    return folio_ip_rate_count(folio_rate_bucket('login-a', $email), 900) >= 10
+        || folio_ip_rate_count('login-ip', 900) >= 80;
+}
+
+function login_rate_fail(string $email): void
+{
+    folio_ip_rate_hit(folio_rate_bucket('login-a', $email), 900);
+    folio_ip_rate_hit('login-ip', 900);
+}
+
+function login_rate_clear(string $email): void
+{
+    folio_ip_rate_clear(folio_rate_bucket('login-a', $email));
+}
+
+function login_rate_message(): string
+{
+    return 'Too many sign-in attempts for this account. Please wait about 15 minutes and try again, or ask your company admin to reset your password.';
 }
 
 function landing_review_defaults(): array

@@ -101,6 +101,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $error = 'Password must be at least 8 characters.';
         } else {
             db_exec('UPDATE users SET password_hash = ? WHERE id = ?', 'si', [password_hash($newPass, PASSWORD_DEFAULT), $uid]);
+            security_log('password_reset', 'target_user=' . $uid . ' by_admin');
             flash('Password updated for ' . $member['email'] . '.');
             redirect(settings_section_url('staff'));
         }

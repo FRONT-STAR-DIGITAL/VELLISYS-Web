@@ -31,6 +31,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' || isset($_GET['go'])) {
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         csrf_check();
     }
+    security_log('testing_desk_enter', 'company=' . $id . ' role=' . $role);
     $done = sales_testing_desk_enter($id, $user);
     if (empty($done['ok'])) {
         flash((string) ($done['error'] ?? 'Could not open desk.'), 'err');

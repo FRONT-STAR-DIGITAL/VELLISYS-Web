@@ -10,7 +10,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $next = post('new_password');
     $again = post('new_password2');
     $row = db_one('SELECT password_hash FROM users WHERE id = ?', 'i', [(int) $user['id']]);
-    if (!$row || !password_verify($current, (string) $row['password_hash'])) {
+    $pwBucket = folio_rate_bucket('pw-user', (string) (int) $user['id']);
+    if (folio_ip_rate_count($pwBucket, 900) >= 10) {
+        $error = 'Too many wrong passwords. Please wait about 15 minutes and try again.';
+    } elseif (!$row || !password_verify($current, (string) $row['password_hash'])) {
+        folio_ip_rate_hit($pwBucket, 900);
         $error = 'Current password is not correct.';
     } elseif (strlen($next) < 8) {
         $error = 'New password must be at least 8 characters.';
@@ -18,6 +22,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $error = 'The two new passwords do not match.';
     } else {
         db_exec('UPDATE users SET password_hash = ? WHERE id = ?', 'si', [password_hash($next, PASSWORD_DEFAULT), (int) $user['id']]);
+        security_log('password_changed', 'self');
         flash('Your password was changed.');
         redirect('account.php');
     }

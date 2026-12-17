@@ -13,8 +13,9 @@ require __DIR__ . '/includes/bootstrap.php';
 
 header('Content-Type: text/plain; charset=utf-8');
 
-$key = (string) ($_GET['key'] ?? $_POST['key'] ?? '');
+$key = (string) ($_SERVER['HTTP_X_CRON_KEY'] ?? $_GET['key'] ?? $_POST['key'] ?? '');
 if (!function_exists('sms_cron_authorized') || !sms_cron_authorized($key)) {
+    security_log('cron_bad_key', 'script=cron_sms');
     http_response_code(403);
     echo "forbidden\n";
     exit;

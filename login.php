@@ -32,10 +32,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $error = 'Please refresh this page and sign in again.';
     } elseif (form_is_spam('login', 0)) {
         $error = 'Please try again.';
-    } elseif (form_rate_blocked('login', 8, 900)) {
-        $error = 'Please wait a few minutes before trying again.';
+    } elseif (login_rate_blocked(strtolower(post_plain('email', 190)))) {
+        security_log('login_blocked', 'email=' . strtolower(post_plain('email', 190)));
+        $error = login_rate_message();
     } elseif (attempt_login(strtolower(post_plain('email', 190)), post('password', '', 256))) {
         $user = current_user();
+        login_rate_clear(strtolower(post_plain('email', 190)));
+        if (($user['role'] ?? '') === 'platform') {
+            security_log('login_ok', 'role=platform');
+        }
         // Stay signed in until Sign out (durable cookie + DB session).
         remember_login(true);
         if (($user['role'] ?? '') === 'platform') {
@@ -51,7 +56,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         redirect($next);
     } else {
-        form_rate_hit('login', 900);
+        login_rate_fail(strtolower(post_plain('email', 190)));
+        security_log('login_fail', 'email=' . strtolower(post_plain('email', 190)));
         $error = login_fail_reason() ?: 'Those details did not match an account.';
     }
 }
