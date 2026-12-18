@@ -155,6 +155,15 @@ if ($export === 'fees') {
 }
 
 $traffic = visit_report(1, $from, $to);
+$deskPresence = function_exists('desk_presence_report')
+    ? desk_presence_report($from, $to)
+    : [
+        'people' => 0,
+        'opens' => 0,
+        'activity' => 0,
+        'daily' => ['labels' => [], 'people' => []],
+        'hours' => ['labels' => [], 'activity' => []],
+    ];
 if ((string) ($_GET['export'] ?? '') === 'visits') {
     $rows = [];
     foreach ($traffic['countries'] as $c) {
@@ -178,6 +187,10 @@ $adminChart = [
     'funnelLabels' => array_keys($signupStatus),
     'funnelValues' => array_values($signupStatus),
     'currency' => platform_currency(),
+    'deskPeopleDays' => $deskPresence['daily']['labels'] ?? [],
+    'deskPeople' => $deskPresence['daily']['people'] ?? [],
+    'deskHourLabels' => $deskPresence['hours']['labels'] ?? [],
+    'deskHourActivity' => $deskPresence['hours']['activity'] ?? [],
     'visitDays' => $traffic['daily']['labels'],
     'visitLanding' => $traffic['daily']['landing'],
     'visitDesk' => $traffic['daily']['desk'],
@@ -228,7 +241,7 @@ $row = static function (array $c) use ($expiryCell, $previewId): void {
 <div class="page-head">
   <div>
     <h1><?= icon('reports') ?>Reports</h1>
-    <p class="lede">Onboarding, expiry, site visits, and renewal letters. Money Vellisys has taken in lives under Finances. How desks run lives under System.</p>
+    <p class="lede">Desk sign-ins, busy hours, onboarding, expiry, site visits, and renewal letters. Money Vellisys has taken in lives under Finances. How desks run lives under System.</p>
   </div>
   <div class="actions">
     <a class="btn ghost" href="<?= h(url('admin_reports.php?export=fees&' . http_build_query(array_filter(['range' => $period['preset'] ?? '', 'from' => $period['from'] ?? '', 'to' => $period['to'] ?? ''])))) ?>"><?= icon('download', 16) ?>Fees CSV</a>
@@ -249,6 +262,36 @@ $row = static function (array $c) use ($expiryCell, $previewId): void {
   <div class="card stat"><?= icon('invoice', 20) ?><span>Fee balances</span><strong><?= h(money($totalBalance, $reportCcy)) ?></strong></div>
 </div>
 <p class="hint" style="margin:-12px 0 20px"><?= $withTerm ?> of <?= count($companies) ?> <?= count($companies) === 1 ? 'company has' : 'companies have' ?> a paid term on file. Unused term value <?= h(money($totalRemaining, $reportCcy)) ?>. Same figures as Finances Taken in and Still due. Figures follow the currency in Settings.</p>
+
+<div class="page-head" style="margin-top:8px">
+  <div>
+    <h2 style="margin:0;font-size:18px"><?= icon('desk', 18) ?>Desk sign-ins</h2>
+    <p class="lede">People who open a desk each day, and when desks are busiest, for <?= h($rangeLabel) ?>.</p>
+  </div>
+</div>
+<div class="stats">
+  <div class="card stat"><?= icon('user', 20) ?><span>People on desk</span><strong><?= (int) ($deskPresence['people'] ?? 0) ?></strong></div>
+  <div class="card stat"><?= icon('clients', 20) ?><span>Desk opens</span><strong><?= (int) ($deskPresence['opens'] ?? 0) ?></strong></div>
+  <div class="card stat"><?= icon('clock', 20) ?><span>Activity hits</span><strong><?= (int) ($deskPresence['activity'] ?? 0) ?></strong></div>
+</div>
+<div class="chart-grid equal">
+  <div class="card chart-box">
+    <div class="card-head"><h2><?= icon('user', 16) ?>People on desk each day</h2></div>
+    <?php if ((int) ($deskPresence['opens'] ?? 0) === 0): ?>
+      <p class="empty">No desk sign-ins in this range yet. Counts start when people open a desk after this update.</p>
+    <?php else: ?>
+      <canvas id="chart-desk-people"></canvas>
+    <?php endif; ?>
+  </div>
+  <div class="card chart-box">
+    <div class="card-head"><h2><?= icon('clock', 16) ?>Most active hours</h2></div>
+    <?php if ((int) ($deskPresence['activity'] ?? 0) === 0): ?>
+      <p class="empty">No desk activity in this range yet. Hours fill in as people use desks.</p>
+    <?php else: ?>
+      <canvas id="chart-desk-hours"></canvas>
+    <?php endif; ?>
+  </div>
+</div>
 
 <div class="page-head" style="margin-top:8px">
   <div>
@@ -537,6 +580,32 @@ $script = '<script src="' . h(asset('js/chart.umd.min.js')) . '"></script><scrip
   var tipCount = window.vellisysChartTooltip();
   var tipMoney = window.vellisysChartTooltip(money);
   var piePlug = window.vellisysPiePercentPlugins();
+  var deskPeople = document.getElementById("chart-desk-people");
+  if (deskPeople) {
+    new Chart(deskPeople, {
+      type: "line",
+      data: {
+        labels: d.deskPeopleDays || [],
+        datasets: [
+          { label: "People on desk", data: d.deskPeople || [], borderColor: "#82B440", backgroundColor: "rgba(130,180,64,.18)", tension: .25, fill: true }
+        ]
+      },
+      options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: "bottom" }, tooltip: tipCount }, scales: { y: { ticks: { precision: 0 }, beginAtZero: true } } }
+    });
+  }
+  var deskHours = document.getElementById("chart-desk-hours");
+  if (deskHours) {
+    new Chart(deskHours, {
+      type: "bar",
+      data: {
+        labels: d.deskHourLabels || [],
+        datasets: [
+          { label: "Activity", data: d.deskHourActivity || [], backgroundColor: "#1f3a12" }
+        ]
+      },
+      options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: "bottom" }, tooltip: tipCount }, scales: { y: { ticks: { precision: 0 }, beginAtZero: true } } }
+    });
+  }
   var status = document.getElementById("chart-status");
   if (status) {
     new Chart(status, {

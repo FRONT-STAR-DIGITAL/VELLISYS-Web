@@ -1351,6 +1351,11 @@ function folio_housekeep_daily(): void
             // table may not exist yet
         }
         try {
+            db_exec('DELETE FROM desk_presence_log WHERE occurred_at < DATE_SUB(NOW(), INTERVAL 180 DAY) LIMIT 20000');
+        } catch (Throwable $e) {
+            // table may not exist yet
+        }
+        try {
             db_exec('DELETE FROM platform_perf_samples WHERE created_at < DATE_SUB(NOW(), INTERVAL 30 DAY) LIMIT 5000');
         } catch (Throwable $e) {
             // ignore

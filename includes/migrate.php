@@ -56,7 +56,31 @@ function db_has_column(mysqli $db, string $table, string $column, bool $refresh 
 /** Bump when folio_ensure_* / migrate paths change so one request re-runs schema ensures after deploy. */
 function folio_schema_stamp(): string
 {
-    return '98';
+    return '99';
+}
+
+/**
+ * Platform desk presence history for Reports graphs:
+ * first open of the day per person, plus throttled active heartbeats.
+ */
+function folio_ensure_desk_presence_log(mysqli $db): void
+{
+    static $ready = false;
+    if ($ready) {
+        return;
+    }
+    $ready = true;
+    @$db->query("CREATE TABLE IF NOT EXISTS desk_presence_log (
+      id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+      user_id INT UNSIGNED NOT NULL DEFAULT 0,
+      company_id INT UNSIGNED NOT NULL DEFAULT 0,
+      event VARCHAR(12) NOT NULL DEFAULT 'active',
+      occurred_at DATETIME NOT NULL,
+      KEY desk_presence_occurred (occurred_at),
+      KEY desk_presence_event_occurred (event, occurred_at),
+      KEY desk_presence_user_occurred (user_id, occurred_at),
+      KEY desk_presence_company_occurred (company_id, occurred_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
 }
 
 /** Wholesale price list: stock.wholesale_price + parties.price_list (module-gated). */
@@ -2181,6 +2205,7 @@ function folio_migrate(mysqli $db): void
     folio_ensure_renewal_invoice($db);
     folio_ensure_wholesale_prices($db);
     folio_ensure_company_records($db);
+    folio_ensure_desk_presence_log($db);
 
     $tables = $db->query("SHOW TABLES LIKE 'users'");
     if (!$tables || $tables->num_rows === 0) {

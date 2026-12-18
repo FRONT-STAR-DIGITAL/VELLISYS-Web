@@ -301,19 +301,175 @@ function touch_user_seen(int $userId, bool $login = false): void
         $_SESSION[$key] = time();
     }
     $now = platform_presence_now();
+    $role = (string) ($_SESSION['role'] ?? '');
+    $logDesk = $role !== 'platform' && $role !== 'sales_agent';
     try {
         if ($login && db_has_column(db(), 'users', 'last_login_at')) {
             db_exec('UPDATE users SET last_seen_at = ?, last_login_at = ? WHERE id = ?', 'ssi', [$now, $now, $userId]);
             $_SESSION['presence_login_day'] = $today;
             $_SESSION['seen_at_' . $userId] = time();
+            if ($logDesk && function_exists('record_desk_presence_event')) {
+                record_desk_presence_event($userId, 'open');
+            }
             return;
         }
         if (db_has_column(db(), 'users', 'last_seen_at')) {
             db_exec('UPDATE users SET last_seen_at = ? WHERE id = ?', 'si', [$now, $userId]);
+            if ($logDesk && function_exists('record_desk_presence_event')) {
+                record_desk_presence_event($userId, 'active');
+            }
         }
     } catch (Throwable $e) {
         // Column may not exist until migrate.
     }
+}
+
+/**
+ * Durable desk open / active heartbeats for platform Reports graphs.
+ * open = first presence (or password sign-in) of the EAT day; active = later throttled hits.
+ */
+function record_desk_presence_event(int $userId, string $event = 'active'): void
+{
+    if ($userId < 1) {
+        return;
+    }
+    if (!in_array($event, ['open', 'active'], true)) {
+        return;
+    }
+    if (function_exists('sales_demo_active') && sales_demo_active()) {
+        return;
+    }
+    if (!function_exists('db') || !function_exists('db_has_column')) {
+        return;
+    }
+    try {
+        if (!db_has_column(db(), 'desk_presence_log', 'event')) {
+            return;
+        }
+    } catch (Throwable $e) {
+        return;
+    }
+    $companyId = (int) ($_SESSION['company_id'] ?? 0);
+    $now = platform_presence_now();
+    try {
+        db_exec(
+            'INSERT INTO desk_presence_log (user_id, company_id, event, occurred_at) VALUES (?,?,?,?)',
+            'iiss',
+            [$userId, $companyId, $event, $now]
+        );
+    } catch (Throwable $e) {
+        error_log('Vellisys desk presence: ' . $e->getMessage());
+    }
+}
+
+/**
+ * People on desks per day + activity by hour for the selected Reports window.
+ *
+ * @return array{
+ *   from: string,
+ *   to: string,
+ *   people: int,
+ *   opens: int,
+ *   activity: int,
+ *   daily: array{labels: list<string>, people: list<int>},
+ *   hours: array{labels: list<string>, activity: list<int>}
+ * }
+ */
+function desk_presence_report(?string $from = null, ?string $to = null): array
+{
+    $today = function_exists('today') ? today() : platform_presence_today();
+    $from = $from !== null && $from !== '' ? $from : '';
+    $to = $to !== null && $to !== '' ? $to : '';
+    if ($from === '' || $to === '') {
+        $to = $today;
+        $cursor = function_exists('desk_now') ? desk_now() : new DateTime('now');
+        $from = (clone $cursor)->modify('-29 days')->format('Y-m-d');
+    }
+    if ($from > $to) {
+        [$from, $to] = [$to, $from];
+    }
+    $fromDt = DateTime::createFromFormat('Y-m-d', $from) ?: new DateTime($from);
+    $toDt = DateTime::createFromFormat('Y-m-d', $to) ?: new DateTime($to);
+    $hourLabels = [];
+    $hourCounts = array_fill(0, 24, 0);
+    for ($h = 0; $h < 24; $h++) {
+        $hourLabels[] = sprintf('%02d:00', $h);
+    }
+    $daily = [];
+    $cursor = clone $fromDt;
+    while ($cursor <= $toDt) {
+        $daily[$cursor->format('Y-m-d')] = [];
+        $cursor->modify('+1 day');
+    }
+    $empty = [
+        'from' => $from,
+        'to' => $to,
+        'people' => 0,
+        'opens' => 0,
+        'activity' => 0,
+        'daily' => ['labels' => array_keys($daily), 'people' => array_fill(0, count($daily), 0)],
+        'hours' => ['labels' => $hourLabels, 'activity' => $hourCounts],
+    ];
+    try {
+        if (!function_exists('db_has_column') || !db_has_column(db(), 'desk_presence_log', 'event')) {
+            return $empty;
+        }
+    } catch (Throwable $e) {
+        return $empty;
+    }
+    $rows = [];
+    try {
+        $rows = db_all(
+            'SELECT user_id, event, occurred_at FROM desk_presence_log
+             WHERE occurred_at >= ? AND occurred_at <= ?',
+            'ss',
+            [$from . ' 00:00:00', $to . ' 23:59:59']
+        );
+    } catch (Throwable $e) {
+        return $empty;
+    }
+    $opens = 0;
+    $activity = 0;
+    $peopleAll = [];
+    foreach ($rows as $row) {
+        $event = (string) ($row['event'] ?? '');
+        $when = (string) ($row['occurred_at'] ?? '');
+        $day = substr($when, 0, 10);
+        $uid = (int) ($row['user_id'] ?? 0);
+        $hour = (int) substr($when, 11, 2);
+        if ($hour >= 0 && $hour <= 23) {
+            $hourCounts[$hour]++;
+        }
+        $activity++;
+        if ($event === 'open') {
+            $opens++;
+            if ($uid > 0) {
+                $peopleAll[$uid] = true;
+                if (isset($daily[$day])) {
+                    $daily[$day][$uid] = true;
+                }
+            }
+        }
+    }
+    $peopleSeries = [];
+    foreach ($daily as $set) {
+        $peopleSeries[] = count($set);
+    }
+    return [
+        'from' => $from,
+        'to' => $to,
+        'people' => count($peopleAll),
+        'opens' => $opens,
+        'activity' => $activity,
+        'daily' => [
+            'labels' => array_keys($daily),
+            'people' => $peopleSeries,
+        ],
+        'hours' => [
+            'labels' => $hourLabels,
+            'activity' => array_values($hourCounts),
+        ],
+    ];
 }
 
 function record_platform_fee(int $companyId, float $amount, string $currency, string $source, string $note = '', ?string $when = null): void
