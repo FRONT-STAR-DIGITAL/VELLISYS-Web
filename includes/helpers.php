@@ -7547,10 +7547,35 @@ function folio_security_env_warnings(): array
     return array_merge($missing, folio_hardcoded_secret_warnings());
 }
 
-/** Filled in by config files that still fall back to a built-in value. */
+/** Host env vars the app now reads without any built-in fallback. Names only. */
 function folio_hardcoded_secret_warnings(): array
 {
-    return [];
+    $missing = [];
+    $need = ['FOLIO_DB_PASS', 'FOLIO_SMTP_PASS', 'PESAPAL_CONSUMER_KEY', 'PESAPAL_CONSUMER_SECRET', 'FOLIO_MAIL_SECRET'];
+    foreach ($need as $name) {
+        $v = getenv($name);
+        if (!is_string($v) || trim($v) === '' || ($name === 'FOLIO_MAIL_SECRET' && strlen($v) < 16)) {
+            $missing[] = $name;
+        }
+    }
+    if ((string) getenv('FOLIO_REDIS_PASS') === 'vellisys-redis-change-me') {
+        $missing[] = 'FOLIO_REDIS_PASS (still the published default)';
+    }
+    return $missing;
+}
+
+/** Writes the missing-env list to the server log at most once a day. */
+function folio_log_missing_env_once(array $names): void
+{
+    if ($names === [] || !function_exists('folio_cache_dir')) {
+        return;
+    }
+    $stamp = folio_cache_dir() . '/env-warn-' . date('Ymd');
+    if (is_file($stamp)) {
+        return;
+    }
+    @file_put_contents($stamp, '1');
+    security_log('missing_env', 'names=' . implode(',', $names));
 }
 
 /** One-line, query-stripped summary of a CSP violation report body, or null when it is not a usable report. */
