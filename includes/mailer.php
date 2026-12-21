@@ -350,7 +350,7 @@ function retry_queued_platform_mail(): array
             $fail++;
             continue;
         }
-        $html = vellisys_email_wrap('<p style="margin:0 0 14px">' . nl2br(h($text)) . '</p>');
+        $html = vellisys_email_wrap('<p style="margin:0 0 14px">' . (function_exists('plain_text_links_html') ? plain_text_links_html($text) : nl2br(h($text))) . '</p>');
         if (emails_same($to, $from)) {
             $result = send_platform_email($to, $subject, $html, $text, 0, product_email());
         } else {
@@ -946,7 +946,7 @@ function notify_visitor_order_paid(array $order, string $planName, string $amoun
         . ($term !== '' ? '<p style="margin:0 0 14px"><strong>Paid term:</strong> ' . h($term) . '</p>' : '')
         . '<p style="margin:0 0 14px">Your desk is waiting. Open the link below, choose the admin name, sign-in email and password you will use, then sign in with those details.</p>'
         . '<p style="margin:0 0 18px"><a href="' . h($setup) . '" style="display:inline-block;background:#1E4EFF;color:#FFFFFF;text-decoration:none;padding:10px 16px;font-weight:700;">Set up your desk</a></p>'
-        . '<p style="margin:0 0 14px">If the button does not open, use ' . h($setup) . '</p>'
+        . '<p style="margin:0 0 14px">If the button does not open, use <a href="' . h($setup) . '" style="color:#1E4EFF">' . h($setup) . '</a></p>'
         . '<p style="margin:0">Kind regards,<br><strong>Vellisys</strong></p>',
         'Thank you'
     );
@@ -1473,7 +1473,7 @@ function send_live_email(array $company, array $member, int $userId = 0): array
     $subject = 'Your Vellisys desk for ' . $company['name'] . ' is live';
     $html = vellisys_email_wrap(
         '<p style="margin:0 0 14px">Dear ' . h($member['name'] ?: 'the team') . ',</p>'
-        . '<p style="margin:0 0 14px">The desk for <strong>' . h($company['name']) . '</strong> is live. Sign in at <a href="' . h($login) . '" style="color:#1E4EFF">' . h($login) . '</a> and open Tutorials if you want a refresher.</p>'
+        . '<p style="margin:0 0 14px">The desk for <strong>' . h($company['name']) . '</strong> is live. Sign in at <a href="' . h($login) . '" style="color:#1E4EFF">' . h($login) . '</a> and open <a href="' . h(absolute_url('tutorials.php')) . '" style="color:#1E4EFF">Tutorials</a> if you want a refresher.</p>'
         . '<p style="margin:0">We are on ' . h(implode(' or ', product_phones())) . '.</p>'
     );
     $text = 'The desk for ' . $company['name'] . " is live.\nSign in: {$login}\n";
@@ -1907,10 +1907,12 @@ function payment_receipt_copy(array $company, array $contact, array $members = [
     if ($wait) {
         $nextTitle = 'Please wait for onboarding credentials';
         $nextBody = 'Thank you. Please wait while we finish onboarding. Sign-in credentials will be sent to this mailbox in a separate letter. Do not try to sign in until you receive that letter.';
+        $nextHtml = h($nextBody);
         $nextText = "Please wait for onboarding credentials. We will send the desk login to this mailbox in a separate letter. Do not try to sign in until you receive it.";
     } else {
         $nextTitle = 'Your desk is ready';
         $nextBody = 'Thank you. Your Vellisys desk is live. Sign in at ' . $login . ' with the mailbox we issued for the team.';
+        $nextHtml = 'Thank you. Your Vellisys desk is live. Sign in at <a href="' . h($login) . '" style="color:#1E4EFF">' . h($login) . '</a> with the mailbox we issued for the team.';
         $nextText = 'Your desk is live. Sign in at ' . $login . ' with the mailbox we issued for the team.';
     }
 
@@ -1967,7 +1969,7 @@ function payment_receipt_copy(array $company, array $contact, array $members = [
         . '<tr><td style="padding:14px 16px;background:#FFFFFF;">'
         . '<p style="margin:0 0 6px;font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:#1E4EFF;font-weight:700;">Welcome</p>'
         . '<p style="margin:0 0 8px;font-weight:700;color:#08143A;">' . h($nextTitle) . '</p>'
-        . '<p style="margin:0;color:#000000;">' . h($nextBody) . '</p>'
+        . '<p style="margin:0;color:#000000;">' . $nextHtml . '</p>'
         . '</td></tr></table>'
         . '<p style="margin:0 0 14px;color:#000000">Welcome to Vellisys. If you need us, write to <a href="mailto:' . h(product_email()) . '" style="color:#1E4EFF">' . h(product_email()) . '</a> or call ' . h($phones) . '.</p>'
         . '<p style="margin:0;color:#000000">Kind regards,<br><strong>Vellisys</strong></p>',

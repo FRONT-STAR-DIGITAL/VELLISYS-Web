@@ -906,6 +906,33 @@ function plain_to_rich_html(string $text): string
     return $html;
 }
 
+/**
+ * Escape a plain letter body, turn http(s) URLs into real links, then keep line breaks.
+ * Used when a stored desk-ready or invite letter is shown on screen.
+ */
+function plain_text_links_html(string $text): string
+{
+    $escaped = h($text);
+    $linked = preg_replace_callback(
+        '#https?://[^\s<]+#i',
+        static function (array $m): string {
+            $raw = html_entity_decode($m[0], ENT_QUOTES | ENT_HTML5, 'UTF-8');
+            $trail = '';
+            while ($raw !== '' && preg_match('/[.,;:!?)]$/u', $raw) === 1) {
+                $trail = substr($raw, -1) . $trail;
+                $raw = substr($raw, 0, -1);
+            }
+            if ($raw === '' || preg_match('#^https?://#i', $raw) !== 1) {
+                return $m[0];
+            }
+            $safe = h($raw);
+            return '<a href="' . $safe . '">' . $safe . '</a>' . h($trail);
+        },
+        $escaped
+    );
+    return nl2br($linked ?? $escaped, false);
+}
+
 function sanitize_rich_html(string $html): string
 {
     $html = trim(str_replace("\0", '', $html));

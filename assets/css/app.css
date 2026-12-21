@@ -5084,6 +5084,11 @@ input, select, textarea { font-weight: 400; }
   min-height: 0;
   overflow-wrap: anywhere;
 }
+.mail-body a {
+  color: #1E4EFF;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
 .receipt-preview summary {
   cursor: pointer;
   font-weight: 700;

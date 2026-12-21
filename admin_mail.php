@@ -156,7 +156,7 @@ layout_admin_start('Email', $user);
     <?php endif; ?>
     <div class="mail-preview">
       <div class="mail-preview-head"><?= h($view['subject']) ?></div>
-      <div class="mail-body"><?= nl2br(h((string) ($view['body'] ?? ''))) ?></div>
+      <div class="mail-body"><?= plain_text_links_html((string) ($view['body'] ?? '')) ?></div>
     </div>
   </div>
 </div>
