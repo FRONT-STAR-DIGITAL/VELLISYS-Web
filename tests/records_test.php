@@ -56,6 +56,14 @@ $check($val($f('text', ['required' => 1]), '   ')[0] === false, 'required text r
 $check($val($f('text'), '')[0] === true, 'optional blank is fine');
 $check($val($f('text'), str_repeat('a', 256))[0] === false, 'text over 255 rejected');
 $check($val($f('longtext'), "a\r\nb") === [true, "a\nb", ''], 'long text keeps line breaks');
+$works = $f('text', ['label' => 'Works Done']);
+$check(records_is_works_done($works) && records_is_works_done($f('longtext', ['label' => 'works  done'])), 'Works Done matches the label, any case');
+$check(!records_is_works_done($f('text', ['label' => 'Remarks'])) && !records_is_works_done($f('date', ['label' => 'Works Done'])), 'other labels and types stay ordinary fields');
+$check($val($works, "- Oil change\r\n- Brake pads\n-\n") === [true, "- Oil change\n- Brake pads", ''], 'Works Done keeps one item per line');
+$check($val($works, str_repeat('a', 256))[0] === true, 'Works Done can be longer than a short text field');
+$check($val($works, str_repeat('a', 5001))[0] === false, 'Works Done still has a 5000 character cap');
+$check($val($f('text', ['label' => 'Works Done', 'required' => 1]), "- \n-")[0] === false, 'required Works Done rejects empty bullets');
+$check($val($f('text'), "  hello\nworld ") === [true, 'hello world', ''], 'other text fields still collapse line breaks');
 $check($val($f('number'), '1,234.50') === [true, '1234.50', ''], 'number strips commas');
 $check($val($f('number'), 'abc')[0] === false, 'number rejects letters');
 $check($val($f('date'), '2026-02-30')[0] === false, 'date rejects impossible day');
@@ -84,6 +92,11 @@ $check(!$res['ok'], 'array input is rejected as blank');
 
 $check(records_title($fields, ['f_aaaaaaa1' => 'Ann'], 5) === 'Ann', 'title is first filled column');
 $check(records_title($fields, [], 5) === 'Record #5', 'title falls back to id');
+$worksFields = [
+    ['field_key' => 'f_works', 'label' => 'Works Done', 'type' => 'text'],
+    ['field_key' => 'f_name', 'label' => 'Client Name', 'type' => 'text'],
+];
+$check(records_title($worksFields, ['f_works' => "- Oil\n- Pads", 'f_name' => 'Ann'], 9) === 'Ann', 'title skips Works Done and uses the next filled column');
 
 /* Sort, filter, query normalisation */
 $q = records_normalize_query($fields, ['q' => ' x ', 'sort' => 'f_aaaaaaa2', 'f_f_aaaaaaa3' => 'Done', 'from' => '2026-01-01', 'to' => 'bad', 'page' => '-4']);
@@ -160,6 +173,11 @@ $check(
 );
 $check(str_contains($page, "user_can_records('export')") && str_contains($page, 'Create new'), 'Create new and exports on the page');
 $check(!str_contains($page, '|raw') && substr_count($page, 'h($rTitle)') >= 3, 'row labels are escaped');
+$check(str_contains($page, 'records_is_works_done($f)') && str_contains($page, 'data-records-bullets') && str_contains($page, 'records-works-done'), 'create and edit use a Works Done bullet box');
+$check(str_contains($page, 'Press Enter for the next item.'), 'Works Done tells people Enter starts the next item');
+$check(str_contains($page, 'records-works-view') && str_contains($page, 'nl2br(h($shown), false)'), 'saved Works Done keeps its lines on the record view');
+$check(str_contains($js, 'recordsWorksDoneBullets') && str_contains($js, "insert = '\\n' + BULLET"), 'Enter in Works Done starts a new bullet line');
+$check(str_contains($css, '.records-field textarea.records-works-done') && str_contains($css, 'min-height: 180px'), 'Works Done box is tall on the form');
 
 /* Mobile tap targets and compact layout */
 $check(preg_match('/\.records-table td\.records-row-actions \.actions > \.btn\.icon-only,[^}]*width: 36px/', $css) === 1, 'desktop icon buttons are 36px');

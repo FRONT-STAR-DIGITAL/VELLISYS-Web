@@ -124,6 +124,36 @@ function records_clean_label(string $label): string
     return mb_substr($label, 0, 80);
 }
 
+/**
+ * Works Done is a company column that is often stored as short text.
+ * Match the label so that one field can be a tall bullet list without
+ * changing every text or long-text column.
+ */
+function records_is_works_done(array $field): bool
+{
+    $type = (string) ($field['type'] ?? 'text');
+    if (!in_array($type, ['text', 'longtext'], true)) {
+        return false;
+    }
+    $label = strtolower(trim(preg_replace('/\s+/u', ' ', (string) ($field['label'] ?? '')) ?? ''));
+    return $label === 'works done';
+}
+
+/** Keep one item per line. Drop blank lines and a leftover empty "-". */
+function records_normalize_works_done(string $raw): string
+{
+    $raw = str_replace(["\r\n", "\r"], "\n", $raw);
+    $out = [];
+    foreach (explode("\n", $raw) as $line) {
+        $line = trim($line);
+        if ($line === '' || $line === '-') {
+            continue;
+        }
+        $out[] = $line;
+    }
+    return implode("\n", $out);
+}
+
 /** @return list<array> Columns in order. $statuses limits which are returned. */
 function records_fields(int $companyId, array $statuses = ['active', 'hidden']): array
 {
@@ -289,12 +319,23 @@ function records_clean_value(array $field, string $raw): array
     $type = (string) ($field['type'] ?? 'text');
     $raw = str_replace("\0", '', $raw);
     $raw = preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/u', '', $raw) ?? $raw;
-    $raw = $type === 'longtext' ? trim(str_replace(["\r\n", "\r"], "\n", $raw)) : trim($raw);
+    $worksDone = records_is_works_done($field);
+    if ($worksDone) {
+        $raw = records_normalize_works_done($raw);
+    } else {
+        $raw = $type === 'longtext' ? trim(str_replace(["\r\n", "\r"], "\n", $raw)) : trim($raw);
+    }
     if ($raw === '') {
         if (!empty($field['required'])) {
             return [false, '', $label . ' is required.'];
         }
         return [true, '', ''];
+    }
+    if ($worksDone) {
+        if (mb_strlen($raw) > 5000) {
+            return [false, '', $label . ' is too long (5000 characters at most).'];
+        }
+        return [true, $raw, ''];
     }
     switch ($type) {
         case 'longtext':
@@ -387,7 +428,7 @@ function records_title(array $fields, array $data, int $id = 0): string
 {
     foreach ($fields as $f) {
         $v = trim((string) ($data[(string) $f['field_key']] ?? ''));
-        if ($v !== '' && !in_array((string) $f['type'], ['longtext', 'yesno'], true)) {
+        if ($v !== '' && !in_array((string) $f['type'], ['longtext', 'yesno'], true) && !records_is_works_done($f)) {
             return mb_substr($v, 0, 80);
         }
     }

@@ -8831,6 +8831,13 @@ body.sms-log-modal-open { overflow: hidden; }
 .records-form .card-head { padding-left: 22px; padding-right: 22px; }
 .records-field input, .records-field select, .records-field textarea { width: 100%; box-sizing: border-box; margin-bottom: 0; }
 .records-field-wide { grid-column: 1 / -1; }
+.records-field textarea.records-works-done {
+  min-height: 180px;
+  resize: vertical;
+  line-height: 1.45;
+  white-space: pre-wrap;
+}
+.records-works-hint { margin: 6px 0 0; }
 .records-dl { margin: 0; padding: 6px 20px 14px; }
 .records-dl-row {
   display: grid;
@@ -8854,6 +8861,7 @@ body.sms-log-modal-open { overflow: hidden; }
     flex: 0 0 44px;
   }
   .records-dl-row { grid-template-columns: 1fr; }
+  .records-field textarea.records-works-done { min-height: 160px; }
 }
 
 /* Super admin Settings overview (above the same grouped rows as company Settings) */

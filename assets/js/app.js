@@ -3675,3 +3675,101 @@ document.addEventListener('click', function (e) {
 
   syncState();
 })();
+
+/**
+ * Records: Works Done is a tall list. Enter starts the next "- " item.
+ * Other record fields are left alone.
+ */
+(function recordsWorksDoneBullets() {
+  var BULLET = '- ';
+
+  function lineStart(value, pos) {
+    return value.lastIndexOf('\n', Math.max(0, pos - 1)) + 1;
+  }
+
+  function applyValue(ta, next, caret) {
+    var max = parseInt(ta.getAttribute('maxlength') || '0', 10);
+    if (max > 0 && next.length > max) return false;
+    ta.value = next;
+    ta.setSelectionRange(caret, caret);
+    return true;
+  }
+
+  function ensureBullet(ta) {
+    if (ta.value === '') {
+      applyValue(ta, BULLET, BULLET.length);
+      return;
+    }
+    var start = ta.selectionStart;
+    var end = ta.selectionEnd;
+    if (start !== end) return;
+    var from = lineStart(ta.value, start);
+    var line = ta.value.slice(from, start);
+    if (line === '' && start === ta.value.length && ta.value.slice(-1) !== '\n') return;
+    if (line.indexOf('-') === 0) return;
+    if (line !== '') return;
+    applyValue(ta, ta.value.slice(0, start) + BULLET + ta.value.slice(end), start + BULLET.length);
+  }
+
+  function insertBulletLine(ta) {
+    var start = ta.selectionStart;
+    var end = ta.selectionEnd;
+    var insert = '\n' + BULLET;
+    applyValue(ta, ta.value.slice(0, start) + insert + ta.value.slice(end), start + insert.length);
+  }
+
+  function bulletPaste(text) {
+    return String(text || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n').map(function (line) {
+      line = line.replace(/^\s+/, '').replace(/\s+$/, '');
+      if (line === '') return '';
+      if (/^[-*]\s+/.test(line)) return '- ' + line.replace(/^[-*]\s+/, '');
+      if (line === '-' || line === '*') return '- ';
+      return '- ' + line;
+    }).join('\n');
+  }
+
+  function bind(ta) {
+    if (ta.getAttribute('data-records-bullets-bound') === '1') return;
+    ta.setAttribute('data-records-bullets-bound', '1');
+    var sawEnterKey = false;
+    ta.addEventListener('focus', function () {
+      if (ta.value === '') ensureBullet(ta);
+    });
+    ta.addEventListener('keydown', function (e) {
+      if (e.key !== 'Enter' || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
+      e.preventDefault();
+      sawEnterKey = true;
+      insertBulletLine(ta);
+    });
+    ta.addEventListener('beforeinput', function (e) {
+      if (e.inputType !== 'insertLineBreak' && e.inputType !== 'insertParagraph') return;
+      e.preventDefault();
+      if (sawEnterKey) return;
+      insertBulletLine(ta);
+    });
+    ta.addEventListener('paste', function (e) {
+      var clip = e.clipboardData ? e.clipboardData.getData('text') : '';
+      if (!clip || (clip.indexOf('\n') === -1 && clip.indexOf('\r') === -1)) return;
+      e.preventDefault();
+      var start = ta.selectionStart;
+      var end = ta.selectionEnd;
+      var chunk = bulletPaste(clip);
+      var before = ta.value.slice(0, start);
+      if (before !== '' && before.slice(-1) !== '\n' && chunk !== '' && chunk.charAt(0) !== '\n') {
+        chunk = '\n' + chunk;
+      }
+      applyValue(ta, before + chunk + ta.value.slice(end), (before + chunk).length);
+    });
+  }
+
+  function boot() {
+    var nodes = document.querySelectorAll('textarea[data-records-bullets]');
+    for (var i = 0; i < nodes.length; i++) bind(nodes[i]);
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', boot);
+  } else {
+    boot();
+  }
+})();

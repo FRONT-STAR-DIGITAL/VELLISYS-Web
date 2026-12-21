@@ -165,12 +165,15 @@ if ($mode === 'form'):
         $val = (string) ($formValues[$key] ?? '');
         $type = (string) $f['type'];
         $req = !empty($f['required']);
-        $wide = $type === 'longtext';
+        $worksDone = records_is_works_done($f);
+        $wide = $type === 'longtext' || $worksDone;
+        $tall = $type === 'longtext' || $worksDone;
         ?>
       <div class="records-field<?= $wide ? ' records-field-wide' : '' ?>">
         <label for="<?= h($name) ?>"><?= h((string) $f['label']) ?><?= $req ? ' *' : '' ?></label>
-        <?php if ($type === 'longtext'): ?>
-          <textarea id="<?= h($name) ?>" name="<?= h($name) ?>" rows="4" maxlength="5000" <?= $req ? 'required' : '' ?>><?= h($val) ?></textarea>
+        <?php if ($tall): ?>
+          <textarea id="<?= h($name) ?>" name="<?= h($name) ?>" rows="<?= $worksDone ? 8 : 4 ?>" maxlength="5000" <?= $req ? 'required' : '' ?><?= $worksDone ? ' class="records-works-done" data-records-bullets="1"' : '' ?>><?= h($val) ?></textarea>
+          <?php if ($worksDone): ?><p class="hint records-works-hint">Press Enter for the next item.</p><?php endif; ?>
         <?php elseif ($type === 'dropdown'): ?>
           <select id="<?= h($name) ?>" name="<?= h($name) ?>" <?= $req ? 'required' : '' ?>>
             <option value="">Choose...</option>
@@ -248,7 +251,7 @@ if ($mode === 'view'):
         ?>
       <div class="records-dl-row">
         <dt><?= h((string) $f['label']) ?></dt>
-        <dd><?= $shown !== '' ? nl2br(h($shown), false) : '-' ?></dd>
+        <dd<?= records_is_works_done($f) ? ' class="records-works-view"' : '' ?>><?= $shown !== '' ? nl2br(h($shown), false) : '-' ?></dd>
       </div>
     <?php endforeach; ?>
     <?php if ($branchesOn): ?>
