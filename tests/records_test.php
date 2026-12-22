@@ -152,7 +152,7 @@ $check(preg_match("/'records_view', 'records_create', 'records_edit'\\];/", $aut
 $check(str_contains($auth, "['sms', 'records_delete', 'records_export']"), 'delete and export are opt-in for staff');
 $check(str_contains($recLib, "user_can_feature('records_' . \$action"), 'staff access is per-feature');
 $check(!records_only_allows('sale.php') && !records_only_allows('stock.php') && !records_only_allows('clients.php'), 'records-only blocks sales/stock/clients');
-foreach (['records.php', 'dashboard.php', 'settings.php', 'account.php', 'company_sms.php', 'company_sms_buy.php', 'branding.php'] as $s) {
+foreach (['records.php', 'dashboard.php', 'settings.php', 'account.php', 'company_sms.php', 'company_sms_buy.php', 'branding.php', 'search.php', 'search_api.php'] as $s) {
     $check(records_only_allows($s), "records-only allows $s");
 }
 $check(!str_contains($recLib, 'company_expires_on') && !str_contains($recLib, 'subscription'), 'records code leaves subscription logic alone');

@@ -73,6 +73,7 @@ function records_only_scripts(): array
         'help.php', 'tutorials.php', 'feedback.php', 'notify_action.php',
         'company_sms.php', 'company_sms_buy.php',
         'activities.php', 'branches.php',
+        'search.php', 'search_api.php',
     ];
 }
 

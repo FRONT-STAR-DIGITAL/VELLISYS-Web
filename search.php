@@ -14,22 +14,46 @@ $data = $q !== '' ? search_run($q, 24) : [
     'documents' => [],
     'clients' => [],
     'products' => [],
+    'records' => [],
     'companies' => [],
     'signups' => [],
     'exact' => null,
 ];
 
-$groups = $admin
-    ? [
+$recordsOnly = !$admin && function_exists('company_records_only') && company_records_only();
+$canRecords = !$admin && function_exists('search_desk_can_see_records') && search_desk_can_see_records();
+if ($admin) {
+    $groups = [
         'companies' => ['Companies', 'building'],
         'documents' => ['Documents', 'file'],
         'signups' => ['Sign-ups', 'letter'],
-    ]
-    : [
+    ];
+} elseif ($recordsOnly) {
+    $groups = $canRecords ? ['records' => ['Records', 'file']] : [];
+} else {
+    $groups = [
         'documents' => ['Documents', 'file'],
         'clients' => ['Clients', 'clients'],
         'products' => ['Products', 'package'],
     ];
+    if ($canRecords) {
+        $groups['records'] = ['Records', 'file'];
+    }
+}
+
+$deskLede = $recordsOnly
+    ? 'Type a name or any other detail stored on a record.'
+    : ($canRecords
+        ? 'Type a document code, a client name, a product, or a record. An exact document number shows whether that sheet is still valid.'
+        : 'Type a document code, a client name, or a product. An exact document number shows whether that sheet is still valid.');
+$deskEmpty = $recordsOnly
+    ? 'Type a name or any other detail stored on a record.'
+    : ($canRecords
+        ? 'Type a document number such as INV-12, a client, a product, or a record.'
+        : 'Type a document number such as INV-12, a client, or a product name.');
+$deskMiss = $recordsOnly
+    ? 'Nothing matched “' . $q . '”. Check the spelling, or try another detail from the record.'
+    : 'Nothing matched “' . $q . '”. Check the spelling, or try the document number as printed on the sheet.';
 
 $total = 0;
 foreach (array_keys($groups) as $k) {
@@ -45,7 +69,7 @@ if ($admin) {
 <div class="page-head">
   <div>
     <h1><?= icon('search') ?>Search</h1>
-    <p class="lede"><?= $admin ? 'Find a company, a document number, or a sign-up across the platform.' : 'Type a document code, a client name, or a product. An exact document number shows whether that sheet is still valid.' ?></p>
+    <p class="lede"><?= $admin ? 'Find a company, a document number, or a sign-up across the platform.' : h($deskLede) ?></p>
   </div>
 </div>
 
@@ -59,7 +83,7 @@ if ($admin) {
 </form>
 
 <?php if ($q === ''): ?>
-  <p class="empty">Type a document number such as INV-12, a client, or a product name.</p>
+  <p class="empty"><?= h($admin ? 'Type a company name, a document number, or a sign-up.' : $deskEmpty) ?></p>
 <?php else: ?>
   <?php if (!empty($data['exact'])): ?>
     <?php $ex = $data['exact']; ?>
@@ -72,7 +96,7 @@ if ($admin) {
     </div>
   <?php endif; ?>
   <?php if ($total === 0): ?>
-    <p class="empty">Nothing matched “<?= h($q) ?>”. Check the spelling, or try the document number as printed on the sheet.</p>
+    <p class="empty"><?= h($admin ? 'Nothing matched “' . $q . '”. Check the spelling, or try the document number as printed on the sheet.' : $deskMiss) ?></p>
   <?php endif; ?>
   <?php foreach ($groups as $key => [$title, $iconName]): ?>
     <?php $rows = $data[$key] ?? []; ?>
@@ -82,7 +106,7 @@ if ($admin) {
       <ul class="search-hits">
         <?php foreach ($rows as $hit): ?>
           <li>
-            <a href="<?= h($hit['href']) ?>">
+            <a href="<?= h($hit['href']) ?>"<?= !empty($hit['no_list_nav']) ? ' data-no-list-nav' : '' ?>>
               <strong><?= h($hit['title']) ?></strong>
               <span><?= h($hit['subtitle']) ?></span>
             </a>

@@ -2945,7 +2945,8 @@ if (document.querySelector('[data-to-entity], [data-to-profile]')) {
     var html = '<ul>';
     hits.forEach(function (hit) {
       var badge = hit.badge ? '<em>' + String(hit.badge).replace(/</g, '') + '</em>' : '';
-      html += '<li><a href="' + String(hit.href || '#').replace(/"/g, '') + '"><strong>' +
+      var extra = hit.no_list_nav ? ' data-no-list-nav' : '';
+      html += '<li><a href="' + String(hit.href || '#').replace(/"/g, '') + '"' + extra + '><strong>' +
         String(hit.title || '').replace(/</g, '&lt;') + '</strong><span>' +
         String(hit.subtitle || '').replace(/</g, '&lt;') + '</span>' + badge + '</a></li>';
     });
