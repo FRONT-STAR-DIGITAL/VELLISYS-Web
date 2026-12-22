@@ -126,8 +126,7 @@ function records_clean_label(string $label): string
 
 /**
  * Works Done is a company column that is often stored as short text.
- * Match the label so that one field can be a tall bullet list without
- * changing every text or long-text column.
+ * Match the label so that one field can be a tall bullet list.
  */
 function records_is_works_done(array $field): bool
 {
@@ -137,6 +136,12 @@ function records_is_works_done(array $field): bool
     }
     $label = strtolower(trim(preg_replace('/\s+/u', ' ', (string) ($field['label'] ?? '')) ?? ''));
     return $label === 'works done';
+}
+
+/** Long text columns, and Works Done even when it is short text, use the tall bullet box. */
+function records_is_bullet_list(array $field): bool
+{
+    return (string) ($field['type'] ?? 'text') === 'longtext' || records_is_works_done($field);
 }
 
 /** Keep one item per line. Drop blank lines and a leftover empty "-". */
@@ -319,11 +324,11 @@ function records_clean_value(array $field, string $raw): array
     $type = (string) ($field['type'] ?? 'text');
     $raw = str_replace("\0", '', $raw);
     $raw = preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/u', '', $raw) ?? $raw;
-    $worksDone = records_is_works_done($field);
-    if ($worksDone) {
+    $bullets = records_is_bullet_list($field);
+    if ($bullets) {
         $raw = records_normalize_works_done($raw);
     } else {
-        $raw = $type === 'longtext' ? trim(str_replace(["\r\n", "\r"], "\n", $raw)) : trim($raw);
+        $raw = trim($raw);
     }
     if ($raw === '') {
         if (!empty($field['required'])) {
@@ -331,7 +336,7 @@ function records_clean_value(array $field, string $raw): array
         }
         return [true, '', ''];
     }
-    if ($worksDone) {
+    if ($bullets) {
         if (mb_strlen($raw) > 5000) {
             return [false, '', $label . ' is too long (5000 characters at most).'];
         }
@@ -428,7 +433,7 @@ function records_title(array $fields, array $data, int $id = 0): string
 {
     foreach ($fields as $f) {
         $v = trim((string) ($data[(string) $f['field_key']] ?? ''));
-        if ($v !== '' && !in_array((string) $f['type'], ['longtext', 'yesno'], true) && !records_is_works_done($f)) {
+        if ($v !== '' && (string) $f['type'] !== 'yesno' && !records_is_bullet_list($f)) {
             return mb_substr($v, 0, 80);
         }
     }

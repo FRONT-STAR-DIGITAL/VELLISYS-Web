@@ -3677,7 +3677,7 @@ document.addEventListener('click', function (e) {
 })();
 
 /**
- * Records: Works Done is a tall list. Enter starts the next "- " item.
+ * Records: long text and Works Done are tall lists. Enter starts the next "- " item.
  * Other record fields are left alone.
  */
 (function recordsWorksDoneBullets() {

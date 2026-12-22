@@ -8843,13 +8843,6 @@ body.sms-log-modal-open { overflow: hidden; }
   white-space: pre-wrap;
 }
 .records-works-hint { margin: 6px 0 0; }
-.records-field textarea.records-longtext {
-  min-height: 12em;
-  resize: vertical;
-  line-height: 1.45;
-  white-space: pre-wrap;
-}
-.records-dl dd.records-longtext-view,
 .records-dl dd.records-works-view {
   white-space: pre-wrap;
   line-height: 1.45;
@@ -8878,7 +8871,6 @@ body.sms-log-modal-open { overflow: hidden; }
   }
   .records-dl-row { grid-template-columns: 1fr; }
   .records-field textarea.records-works-done { min-height: 160px; }
-  .records-field textarea.records-longtext { min-height: 10em; }
 }
 
 /* Super admin Settings overview (above the same grouped rows as company Settings) */
