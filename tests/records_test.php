@@ -56,6 +56,9 @@ $check($val($f('text', ['required' => 1]), '   ')[0] === false, 'required text r
 $check($val($f('text'), '')[0] === true, 'optional blank is fine');
 $check($val($f('text'), str_repeat('a', 256))[0] === false, 'text over 255 rejected');
 $check($val($f('longtext'), "a\r\nb") === [true, "a\nb", ''], 'long text keeps line breaks');
+$check($val($f('longtext'), "  first line\nsecond line  ") === [true, "first line\nsecond line", ''], 'long text trims the ends and keeps inner line breaks');
+$check($val($f('longtext', ['label' => 'Notes']), "Call back\nBring papers") === [true, "Call back\nBring papers", ''], 'a Notes long text column saves like other long text');
+$check($val($f('longtext', ['required' => 1]), "  \n  ")[0] === false, 'required long text rejects blank');
 $works = $f('text', ['label' => 'Works Done']);
 $check(records_is_works_done($works) && records_is_works_done($f('longtext', ['label' => 'works  done'])), 'Works Done matches the label, any case');
 $check(!records_is_works_done($f('text', ['label' => 'Remarks'])) && !records_is_works_done($f('date', ['label' => 'Works Done'])), 'other labels and types stay ordinary fields');
@@ -178,6 +181,15 @@ $check(str_contains($page, 'Press Enter for the next item.'), 'Works Done tells 
 $check(str_contains($page, 'records-works-view') && str_contains($page, 'nl2br(h($shown), false)'), 'saved Works Done keeps its lines on the record view');
 $check(str_contains($js, 'recordsWorksDoneBullets') && str_contains($js, "insert = '\\n' + BULLET"), 'Enter in Works Done starts a new bullet line');
 $check(str_contains($css, '.records-field textarea.records-works-done') && str_contains($css, 'min-height: 180px'), 'Works Done box is tall on the form');
+$check(str_contains($page, 'class="records-longtext"') && str_contains($page, 'rows="10"'), 'create and edit use a Notes-tall long text box');
+$check(!preg_match('/records-longtext[^>]*data-records-bullets/', $page), 'long text does not start bullet lines on Enter');
+$check(str_contains($page, 'records-longtext-view') && str_contains($page, 'nl2br(h($shown), false)'), 'saved long text keeps its lines on the record view');
+$check(str_contains($css, '.records-field textarea.records-longtext') && str_contains($css, 'min-height: 12em'), 'long text box is tall on the form');
+$check(str_contains($css, '.records-field textarea.records-longtext { min-height: 10em; }'), 'long text box stays tall on a phone');
+$notesPage = $src('planner_notes.php');
+$check(str_contains($notesPage, 'id="body"') && str_contains($notesPage, 'rows="10"') && !str_contains($notesPage, 'data-records-bullets'), 'Notes editor is a plain tall box; Enter adds a line');
+$check(str_contains($src('client_edit.php'), 'id="party_notes"') && str_contains($src('client_edit.php'), 'rows="4"'), 'client Notes stays a plain textarea');
+$check(substr_count($js, 'data-records-bullets') >= 1 && str_contains($js, "querySelectorAll('textarea[data-records-bullets]')"), 'bullet Enter handling stays on marked boxes only');
 
 /* Mobile tap targets and compact layout */
 $check(preg_match('/\.records-table td\.records-row-actions \.actions > \.btn\.icon-only,[^}]*width: 36px/', $css) === 1, 'desktop icon buttons are 36px');

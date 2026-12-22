@@ -166,14 +166,17 @@ if ($mode === 'form'):
         $type = (string) $f['type'];
         $req = !empty($f['required']);
         $worksDone = records_is_works_done($f);
-        $wide = $type === 'longtext' || $worksDone;
-        $tall = $type === 'longtext' || $worksDone;
+        $longtext = $type === 'longtext' && !$worksDone;
+        $wide = $longtext || $worksDone;
+        $tall = $longtext || $worksDone;
         ?>
       <div class="records-field<?= $wide ? ' records-field-wide' : '' ?>">
         <label for="<?= h($name) ?>"><?= h((string) $f['label']) ?><?= $req ? ' *' : '' ?></label>
-        <?php if ($tall): ?>
-          <textarea id="<?= h($name) ?>" name="<?= h($name) ?>" rows="<?= $worksDone ? 8 : 4 ?>" maxlength="5000" <?= $req ? 'required' : '' ?><?= $worksDone ? ' class="records-works-done" data-records-bullets="1"' : '' ?>><?= h($val) ?></textarea>
-          <?php if ($worksDone): ?><p class="hint records-works-hint">Press Enter for the next item.</p><?php endif; ?>
+        <?php if ($worksDone): ?>
+          <textarea id="<?= h($name) ?>" name="<?= h($name) ?>" rows="8" maxlength="5000" <?= $req ? 'required' : '' ?> class="records-works-done" data-records-bullets="1"><?= h($val) ?></textarea>
+          <p class="hint records-works-hint">Press Enter for the next item.</p>
+        <?php elseif ($longtext): ?>
+          <textarea id="<?= h($name) ?>" name="<?= h($name) ?>" class="records-longtext" rows="10" maxlength="5000" <?= $req ? 'required' : '' ?>><?= h($val) ?></textarea>
         <?php elseif ($type === 'dropdown'): ?>
           <select id="<?= h($name) ?>" name="<?= h($name) ?>" <?= $req ? 'required' : '' ?>>
             <option value="">Choose...</option>
@@ -248,10 +251,11 @@ if ($mode === 'view'):
     <?php foreach ($fields as $f):
         $raw = (string) ($viewRow['values'][(string) $f['field_key']] ?? '');
         $shown = records_display_value($f, $raw);
+        $viewClass = records_is_works_done($f) ? 'records-works-view' : ((string) $f['type'] === 'longtext' ? 'records-longtext-view' : '');
         ?>
       <div class="records-dl-row">
         <dt><?= h((string) $f['label']) ?></dt>
-        <dd<?= records_is_works_done($f) ? ' class="records-works-view"' : '' ?>><?= $shown !== '' ? nl2br(h($shown), false) : '-' ?></dd>
+        <dd<?= $viewClass !== '' ? ' class="' . h($viewClass) . '"' : '' ?>><?= $shown !== '' ? nl2br(h($shown), false) : '-' ?></dd>
       </div>
     <?php endforeach; ?>
     <?php if ($branchesOn): ?>
