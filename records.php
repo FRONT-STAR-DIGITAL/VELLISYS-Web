@@ -166,9 +166,8 @@ if ($mode === 'form'):
         $type = (string) $f['type'];
         $req = !empty($f['required']);
         $bullets = records_is_bullet_list($f);
-        $wide = $bullets;
         ?>
-      <div class="records-field<?= $wide ? ' records-field-wide' : '' ?>">
+      <div class="records-field">
         <label for="<?= h($name) ?>"><?= h((string) $f['label']) ?><?= $req ? ' *' : '' ?></label>
         <?php if ($bullets): ?>
           <textarea id="<?= h($name) ?>" name="<?= h($name) ?>" rows="8" maxlength="5000" <?= $req ? 'required' : '' ?> class="records-works-done" data-records-bullets="1"><?= h($val) ?></textarea>

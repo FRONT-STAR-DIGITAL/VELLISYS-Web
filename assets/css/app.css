@@ -8827,15 +8827,15 @@ body.sms-log-modal-open { overflow: hidden; }
 }
 .records-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 14px 18px;
   padding: 4px 22px 18px;
 }
+.records-field { min-width: 0; }
 .records-field label { display: block; font-weight: 600; font-size: 13px; margin: 0 0 4px; }
 .records-form.form-wide { padding: 8px 0 0; }
 .records-form .card-head { padding-left: 22px; padding-right: 22px; }
 .records-field input, .records-field select, .records-field textarea { width: 100%; box-sizing: border-box; margin-bottom: 0; }
-.records-field-wide { grid-column: 1 / -1; }
 .records-field textarea.records-works-done {
   min-height: 180px;
   resize: vertical;
@@ -8870,6 +8870,7 @@ body.sms-log-modal-open { overflow: hidden; }
     flex: 0 0 44px;
   }
   .records-dl-row { grid-template-columns: 1fr; }
+  .records-grid { grid-template-columns: 1fr; }
   .records-field textarea.records-works-done { min-height: 160px; }
 }
 

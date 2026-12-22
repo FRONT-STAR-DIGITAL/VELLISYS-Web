@@ -184,6 +184,10 @@ $check(str_contains($page, 'Press Enter for the next item.'), 'bullet boxes tell
 $check(str_contains($page, 'records-works-view') && str_contains($page, 'nl2br(h($shown), false)'), 'saved bullet lists keep their lines on the record view');
 $check(str_contains($js, 'recordsWorksDoneBullets') && str_contains($js, "insert = '\\n' + BULLET"), 'Enter in a bullet box starts a new bullet line');
 $check(str_contains($css, '.records-field textarea.records-works-done') && str_contains($css, 'min-height: 180px'), 'bullet box is tall on the form');
+$check(preg_match('/\.records-grid \{\s*display: grid;\s*grid-template-columns: repeat\(2, minmax\(0, 1fr\)\);/', $css) === 1, 'desktop Records form uses two columns');
+$check(!str_contains($css, 'repeat(auto-fit, minmax(240px, 1fr))'), 'Records form does not auto-fit extra desktop columns');
+$check(str_contains($css, '.records-grid { grid-template-columns: 1fr; }'), 'mobile Records form stays one column');
+$check(!str_contains($page, 'records-field-wide') && str_contains($page, 'class="records-field"'), 'create and edit keep long-text fields in the two-column grid');
 $check(!str_contains($page, 'records-longtext') && !str_contains($css, 'records-longtext'), 'Notes-style long text box is gone');
 $notesPage = $src('planner_notes.php');
 $check(str_contains($notesPage, 'id="body"') && str_contains($notesPage, 'rows="10"') && !str_contains($notesPage, 'data-records-bullets'), 'Planner Notes stays a plain tall box');
