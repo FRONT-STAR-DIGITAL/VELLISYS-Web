@@ -746,6 +746,7 @@ function layout_admin_start(string $title, array $user): void
     <?php endif; ?>
     <?php $envWarn = function_exists('folio_is_live_host') && folio_is_live_host() ? folio_security_env_warnings() : []; ?>
     <?php if ($envWarn): ?>
+      <?php folio_log_missing_env_once($envWarn); ?>
       <div class="flash flash-err"><?= icon('alert', 16) ?>Security setup: these host settings are not set yet - <?= h(implode(', ', $envWarn)) ?>. Add them in Dokploy (Environment) and redeploy. The app keeps working in the meantime.</div>
     <?php endif; ?>
     <div class="content">
