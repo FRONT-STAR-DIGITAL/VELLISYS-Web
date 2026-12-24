@@ -38,7 +38,9 @@ layout_start('Purchases', $user);
   </div>
   <div class="actions page-actions">
     <a class="btn ghost" href="<?= h(url('stock.php?tab=items')) ?>"><?= icon('package', 16) ?>Stock</a>
+    <?php if (!function_exists('user_can_open') || user_can_open('sale.php')): ?>
     <a class="btn ghost" href="<?= h(url('sale.php')) ?>"><?= icon('cart', 16) ?>Sale</a>
+    <?php endif; ?>
   </div>
 </div>
 <?php render_stock_subnav('purchases'); ?>

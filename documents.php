@@ -3,9 +3,18 @@ declare(strict_types=1);
 require __DIR__ . '/includes/bootstrap.php';
 $user = require_member();
 
-$kind = $_GET['kind'] ?? 'invoice';
-if (!in_array($kind, desk_kind_list(), true)) {
-    $kind = 'invoice';
+$kind = (string) ($_GET['kind'] ?? '');
+if ($kind === '' || !in_array($kind, desk_kind_list(), true) || (function_exists('user_can_kind') && !user_can_kind($kind))) {
+    $openHref = function_exists('desk_documents_href') ? desk_documents_href() : '';
+    if ($openHref !== '') {
+        $openKind = (string) substr((string) strstr($openHref, 'kind='), 5);
+        if ($openKind !== '' && $openKind !== $kind) {
+            redirect($openHref);
+        }
+        $kind = $openKind !== '' ? $openKind : 'invoice';
+    } elseif ($kind === '' || !in_array($kind, desk_kind_list(), true)) {
+        $kind = 'invoice';
+    }
 }
 require_desk_kind($kind);
 $meta = kind_meta($kind);

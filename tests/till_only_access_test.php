@@ -26,6 +26,8 @@ $layout = $src('includes/layout.php');
 $login = $src('login.php');
 $sale = $src('sale.php');
 $stock = $src('includes/stock.php');
+$deskDay = $src('includes/desk_day.php');
+$documents = $src('documents.php');
 
 $check(str_contains($auth, "return user_can_feature('sale');"), 'sale.php opens from the Sale till tick alone');
 $check(!str_contains($auth, "user_can_feature('sale') && user_can_kind('invoice')"), 'sale.php is not gated on Invoices');
@@ -35,6 +37,10 @@ $check(str_contains($layout, "['sale.php', 'Sale till', 'cart']"), 'nav labels t
 $check(str_contains($login, 'desk_home'), 'sign-in lands on a page the login can open');
 $check(str_contains($sale, "user_can_kind('receipt')"), 'All receipts stays hidden unless Receipts is ticked');
 $check(str_contains($stock, "user_can_feature('sale')"), 'product lookup on the till is allowed with Sale till');
+$check(str_contains($deskDay, "user_can_open('sale.php')"), 'dashboard Sale button follows Sale till access');
+$check(str_contains($deskDay, 'desk_documents_href'), 'dashboard Documents link opens a list this login can use');
+$check(str_contains($auth, 'function desk_documents_href'), 'documents list helper exists');
+$check(str_contains($documents, 'desk_documents_href'), 'documents page falls back to a list this login can open');
 
 function company_records_only(): bool { return false; }
 function records_only_allows(string $script): bool { return true; }
@@ -73,6 +79,7 @@ $booksDefault = [
 $invoiceOnly = ['id' => 6, 'role' => 'member', 'access' => 'sales', 'features' => '["invoice"]', 'status' => 'live'];
 
 $asUser($till);
+$check(desk_documents_href() === '', 'till-only staff have no documents list');
 $check(user_is_till_only(), 'sales staff with only Sale till is till-only');
 $check(user_can_open('sale.php'), 'till-only staff can open sale.php');
 $check(user_can_open('stock_search.php'), 'till-only staff can look up till products');
@@ -107,11 +114,20 @@ $check(user_can_open('sale.php'), 'default Desk access still opens the till');
 $check(user_can_open('documents.php', 'quotation'), 'default Desk access still opens Quotations');
 
 $asUser($invoiceOnly);
+$check(desk_documents_href() === 'documents.php?kind=invoice', 'invoice staff open the invoices list');
 $check(!user_can_open('sale.php'), 'Invoices without Sale till still cannot open the till');
 $check(user_can_open('dashboard.php'), 'Invoices-only staff still open Desk');
 $check(user_can_open('documents.php', 'invoice'), 'Invoices-only staff still open Invoices');
 
+$saleStock = ['id' => 7, 'role' => 'member', 'access' => 'sales', 'features' => '["sale","stock","clients"]', 'status' => 'live'];
+$asUser($saleStock);
+$check(user_can_open('sale.php'), 'sale, stock and clients without invoices still opens the till');
+$check(user_can_open('dashboard.php'), 'sale, stock and clients can still open Desk');
+$check(desk_documents_href() === '', 'sale, stock and clients have no document list to open');
+$check(!user_can_open('activities.php'), 'sale, stock and clients cannot open Activities');
+
 $asUser($admin);
+$check(desk_documents_href() === 'documents.php?kind=invoice', 'desk admin documents list stays invoices');
 $check(!user_is_till_only(), 'desk admin is not till-only');
 $check(user_can_open('dashboard.php') && desk_home() === 'dashboard.php', 'desk admin still lands on Desk');
 $check(user_can_open('sale.php'), 'desk admin still opens the till');

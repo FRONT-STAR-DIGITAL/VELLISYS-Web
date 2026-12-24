@@ -186,7 +186,9 @@ layout_start('Stock', $user);
     <?php if (stock_can_buy()): ?>
     <a class="btn ghost" href="<?= h(url('purchases.php')) ?>"><?= icon('expense', 16) ?>Purchases</a>
     <?php endif; ?>
+    <?php if (!function_exists('user_can_open') || user_can_open('sale.php')): ?>
     <a class="btn ghost" href="<?= h(url('sale.php')) ?>"><?= icon('cart', 16) ?>Sale</a>
+    <?php endif; ?>
   </div>
 </div>
 <?php render_stock_subnav($tab); ?>
@@ -250,7 +252,9 @@ layout_start('Stock', $user);
               <td class="row-actions">
                 <a class="btn ghost sm" href="<?= h($stockItemsUrl(['edit' => (string) (int) $row['id'], '#' => 'stock-add'])) ?>"><?= icon('pencil', 14) ?>Edit</a>
                 <?php stock_delete_button((int) $row['id']); ?>
+                <?php if (!function_exists('user_can_open') || user_can_open('sale.php')): ?>
                 <a class="btn ghost sm" href="<?= h(url('sale.php')) ?>"><?= icon('cart', 14) ?>Sell</a>
+                <?php endif; ?>
               </td>
             </tr>
           <?php endforeach; ?>

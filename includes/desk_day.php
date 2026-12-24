@@ -115,6 +115,11 @@ function render_desk_company_card(?array $company, array $opts = []): void
     $canInvoice = !empty($opts['can_invoice']);
     $canReceipt = !empty($opts['can_receipt']);
     $stockOn = !empty($opts['stock']);
+    $canSale = $stockOn && (!function_exists('user_can_open') || user_can_open('sale.php'));
+    $canStockPage = $stockOn && (!function_exists('user_can_open') || user_can_open('stock.php'));
+    $canClients = !function_exists('user_can_open') || user_can_open('clients.php');
+    $canActivities = !function_exists('user_can_open') || user_can_open('activities.php');
+    $docsHref = function_exists('desk_documents_href') ? desk_documents_href() : 'documents.php';
     $logo = logo_url($brand);
     $initials = desk_name_initials($name);
     $hour = (int) date('G');
@@ -151,21 +156,21 @@ function render_desk_company_card(?array $company, array $opts = []): void
     <?php if ($canReceipt): ?>
       <a class="btn ghost" href="<?= h(url('document_new.php?kind=receipt')) ?>"><?= icon('receipt', 16) ?>Receipt</a>
     <?php endif; ?>
-    <?php if ($stockOn): ?>
+    <?php if ($canSale): ?>
       <a class="btn ghost" href="<?= h(url('sale.php')) ?>"><?= icon('cart', 16) ?>Sale</a>
-    <?php elseif ($canQuote): ?>
+    <?php elseif (!$stockOn && $canQuote): ?>
       <a class="btn ghost" href="<?= h(url('document_new.php?kind=quotation')) ?>"><?= icon('quotation', 16) ?>Quotation</a>
     <?php endif; ?>
     <details class="cdash-more">
       <summary class="btn ghost"><?= icon('more', 16) ?>More</summary>
       <div class="cdash-more-panel">
         <?php if ($canQuote && $stockOn): ?><a href="<?= h(url('document_new.php?kind=quotation')) ?>"><?= icon('quotation', 16) ?>Quotation</a><?php endif; ?>
-        <a href="<?= h(url('activities.php')) ?>"><?= icon('clock', 16) ?>Activities</a>
-        <a href="<?= h(url('clients.php')) ?>"><?= icon('clients', 16) ?>Clients</a>
-        <?php if ($stockOn): ?><a href="<?= h(url('stock.php')) ?>"><?= icon('package', 16) ?>Stock</a><?php endif; ?>
+        <?php if ($canActivities): ?><a href="<?= h(url('activities.php')) ?>"><?= icon('clock', 16) ?>Activities</a><?php endif; ?>
+        <?php if ($canClients): ?><a href="<?= h(url('clients.php')) ?>"><?= icon('clients', 16) ?>Clients</a><?php endif; ?>
+        <?php if ($canStockPage): ?><a href="<?= h(url('stock.php')) ?>"><?= icon('package', 16) ?>Stock</a><?php endif; ?>
         <?php if ($stockOn && (!function_exists('stock_can_buy') || stock_can_buy())): ?><a href="<?= h(url('purchases.php')) ?>"><?= icon('expense', 16) ?>Purchases</a><?php endif; ?>
         <?php if (!empty($opts['reports'])): ?><a href="<?= h(url('reports.php')) ?>"><?= icon('reports', 16) ?>Reports</a><?php endif; ?>
-        <a href="<?= h(url('documents.php')) ?>"><?= icon('file', 16) ?>Documents</a>
+        <?php if ($docsHref !== ''): ?><a href="<?= h(url($docsHref)) ?>"><?= icon('file', 16) ?>Documents</a><?php endif; ?>
       </div>
     </details>
   </div>

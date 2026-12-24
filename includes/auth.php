@@ -307,6 +307,20 @@ function user_is_till_only(?array $user = null): bool
     return true;
 }
 
+/** Documents list this login can open, or empty when none of the lists are allowed. */
+function desk_documents_href(?array $user = null): string
+{
+    if (!function_exists('user_can_open')) {
+        return 'documents.php';
+    }
+    foreach (['invoice', 'receipt', 'quotation', 'expense', 'delivery', 'letter', 'custom'] as $kind) {
+        if (user_can_open('documents.php', $kind)) {
+            return 'documents.php?kind=' . $kind;
+        }
+    }
+    return '';
+}
+
 /** First desk page this login can actually open. */
 function desk_home(?array $user = null): string
 {
