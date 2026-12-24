@@ -78,12 +78,15 @@ function search_desk(string $q, int $limit = 8): array
         );
         $ranked = [];
         foreach ($docs as $d) {
+            $kind = (string) $d['kind'];
+            if (function_exists('user_can_open') && !user_can_open('document_view.php', $kind)) {
+                continue;
+            }
             $score = search_rank($q, (string) $d['number'], (string) $d['party_name'], (string) ($d['subject'] ?? ''));
             if ($score === 0) {
                 $score = 10;
             }
             $href = url('document_view.php?id=' . (int) $d['id']);
-            $kind = (string) $d['kind'];
             $meta = function_exists('kind_meta') ? kind_meta($kind)['singular'] : $kind;
             $item = [
                 'type' => 'document',

@@ -6480,7 +6480,7 @@ a.branch-activity-row:hover { text-decoration: none; }
   .app-tabbar.sales-tabbar,
   #app-tabbar-host > .app-tabbar {
     display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
     align-items: center;
     /* Host is fixed; bar fills the host so sheet transforms cannot float it. */
     position: relative !important;

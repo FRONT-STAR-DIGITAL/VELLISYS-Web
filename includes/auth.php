@@ -149,7 +149,7 @@ function require_desk_admin(): array
     $user = require_member();
     if (!is_desk_admin($user)) {
         flash('Only the company admin can open that page.', 'err');
-        redirect('dashboard.php');
+        redirect(function_exists('desk_home') ? desk_home($user) : 'dashboard.php');
     }
     return $user;
 }
@@ -282,6 +282,71 @@ function user_can_feature(string $key, ?array $user = null): bool
     return in_array($key, user_features($user), true);
 }
 
+/**
+ * Staff whose only desk page is the Sale till.
+ * Extra document ticks (edit, delete, backdate) do not add another page.
+ */
+function user_is_till_only(?array $user = null): bool
+{
+    $user = $user ?? current_user();
+    if (!$user || is_desk_admin($user)) {
+        return false;
+    }
+    if (!function_exists('company_stock_enabled') || !company_stock_enabled()) {
+        return false;
+    }
+    if (!user_can_feature('sale', $user)) {
+        return false;
+    }
+    $ignore = ['sale', 'edit_documents', 'delete_documents', 'delete_stock', 'backdate_documents'];
+    foreach (user_features($user) as $key) {
+        if (!in_array((string) $key, $ignore, true)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/** First desk page this login can actually open. */
+function desk_home(?array $user = null): string
+{
+    if (function_exists('company_records_only') && company_records_only()) {
+        if (function_exists('user_can_records') && user_can_records('view', $user)) {
+            return 'records.php';
+        }
+    }
+    if (!function_exists('user_can_open') || user_can_open('dashboard.php')) {
+        return 'dashboard.php';
+    }
+    $pages = [
+        ['sale.php', ''],
+        ['stock.php', ''],
+        ['purchases.php', ''],
+        ['documents.php', 'quotation'],
+        ['documents.php', 'invoice'],
+        ['documents.php', 'receipt'],
+        ['documents.php', 'expense'],
+        ['documents.php', 'delivery'],
+        ['documents.php', 'letter'],
+        ['documents.php', 'custom'],
+        ['clients.php', ''],
+        ['debtors.php', ''],
+        ['creditors.php', ''],
+        ['desk_mail.php', ''],
+        ['records.php', ''],
+        ['company_sms.php', ''],
+        ['tutorials.php', ''],
+        ['help.php', ''],
+        ['feedback.php', ''],
+    ];
+    foreach ($pages as [$script, $kind]) {
+        if (user_can_open($script, $kind)) {
+            return $kind !== '' ? ($script . '?kind=' . $kind) : $script;
+        }
+    }
+    return 'help.php';
+}
+
 function user_can_see_profit(?array $user = null): bool
 {
     return is_desk_admin($user);
@@ -402,7 +467,7 @@ function require_endpoint_access(string $script, string $kind = '', string $as =
         exit('Your login cannot open that.');
     }
     flash('Your login cannot open that page.', 'err');
-    redirect('dashboard.php');
+    redirect(function_exists('desk_home') ? desk_home() : 'dashboard.php');
 }
 
 function user_can_open(string $script, string $kind = ''): bool
@@ -443,7 +508,11 @@ function user_can_open(string $script, string $kind = ''): bool
             return false;
         }
         if ($script === 'sale.php') {
-            return user_can_feature('sale') && user_can_kind('invoice');
+            // Till sales save as receipts. Sale till does not need Invoices or Receipts ticked.
+            return user_can_feature('sale');
+        }
+        if ($script === 'stock_search.php') {
+            return user_can_feature('stock') || user_can_feature('sale');
         }
         if ($script === 'purchases.php') {
             return user_can_feature('purchases');
@@ -465,14 +534,25 @@ function user_can_open(string $script, string $kind = ''): bool
     if (is_desk_admin()) {
         return true;
     }
+    if ($script === 'dashboard.php') {
+        return !user_is_till_only();
+    }
     $adminOnly = ['settings.php', 'reports.php', 'branding.php'];
     if (in_array($script, $adminOnly, true)) {
         return false;
     }
     $kindScripts = ['documents.php', 'document_new.php', 'document_view.php', 'document_email.php', 'document_action.php', 'document_download.php', 'document_pdf.php', 'document_sheet.php', 'document_api.php'];
     if (in_array($script, $kindScripts, true)) {
-        if ($kind === '') {
+        $tillReceipt = $kind === 'receipt'
+            && user_can_feature('sale')
+            && function_exists('company_stock_enabled')
+            && company_stock_enabled()
+            && in_array($script, ['document_view.php', 'document_download.php', 'document_pdf.php', 'document_sheet.php'], true);
+        if ($tillReceipt) {
             return true;
+        }
+        if ($kind === '') {
+            return !user_is_till_only();
         }
         return user_can_kind($kind);
     }
@@ -482,7 +562,7 @@ function user_can_open(string $script, string $kind = ''): bool
     if ($script === 'export.php') {
         return $kind === '' || user_can_kind($kind);
     }
-    if ($script === 'clients.php') {
+    if (in_array($script, ['clients.php', 'client_view.php', 'client_edit.php', 'client_action.php'], true)) {
         return user_can_feature('clients');
     }
     if ($script === 'desk_mail.php') {

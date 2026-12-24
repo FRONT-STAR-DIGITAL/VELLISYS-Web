@@ -2,6 +2,9 @@
 declare(strict_types=1);
 require __DIR__ . '/includes/bootstrap.php';
 $user = require_member();
+if (function_exists('user_can_open') && !user_can_open('dashboard.php')) {
+    redirect(function_exists('desk_home') ? desk_home() : 'sale.php');
+}
 if (function_exists('company_records_only') && company_records_only()) {
     if (user_can_records('view')) {
         redirect('records.php');

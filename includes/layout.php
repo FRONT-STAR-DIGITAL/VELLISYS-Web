@@ -270,7 +270,7 @@ function layout_start(string $title, array $user, array $opts = []): void
     $here = basename($_SERVER['SCRIPT_NAME'] ?? '');
     if ($here !== '' && function_exists('user_can_open') && !user_can_open($here, (string) $kind)) {
         flash('Your login cannot open that page.', 'err');
-        redirect('dashboard.php');
+        redirect(function_exists('desk_home') ? desk_home() : 'dashboard.php');
     }
     // Grouped desk nav: work → books → accounts → ops → insights → support → account.
     $recordsOn = function_exists('company_records_enabled') && company_records_enabled();
@@ -280,7 +280,7 @@ function layout_start(string $title, array $user, array $opts = []): void
         $work[] = ['records.php', 'Records', 'file'];
     }
     if (!$recordsOnly && function_exists('company_stock_enabled') && company_stock_enabled()) {
-        $work[] = ['sale.php', 'Sale', 'cart'];
+        $work[] = ['sale.php', 'Sale till', 'cart'];
         if (!function_exists('stock_can_buy') || stock_can_buy()) {
             $work[] = ['purchases.php', 'Purchases', 'expense'];
         }
@@ -376,7 +376,7 @@ function layout_start(string $title, array $user, array $opts = []): void
   <div class="nav-scrim" data-nav-scrim hidden></div>
   <button type="button" class="bell-scrim" data-bell-scrim hidden aria-label="Close notifications"></button>
   <aside class="nav" data-nav>
-    <a class="brand" href="<?= h(url('dashboard.php')) ?>" title="<?= h($brand['name']) ?>">
+    <a class="brand" href="<?= h(url(function_exists('desk_home') ? desk_home() : 'dashboard.php')) ?>" title="<?= h($brand['name']) ?>">
       <?php $navLogo = logo_url($brand); ?>
       <?php if ($navLogo !== ''): ?>
         <img class="brand-logo" src="<?= h($navLogo) ?>" alt="<?= h($brand['name']) ?>">
@@ -479,7 +479,9 @@ function layout_start(string $title, array $user, array $opts = []): void
       </div>
       <div class="top-actions">
         <?php render_top_search(); ?>
+        <?php if (!function_exists('user_can_open') || user_can_open('settings.php')): ?>
         <a class="header-settings<?= in_array($here, ['settings.php', 'branding.php'], true) ? ' is-on' : '' ?>" href="<?= h(url('settings.php')) ?>" title="Settings" aria-label="Settings"><?= icon('settings', 20) ?></a>
+        <?php endif; ?>
         <?php if ($showBell): ?>
           <details class="top-bell">
             <summary class="header-settings<?= $noteCount ? ' has-badge' : '' ?>" title="Notifications" aria-label="Notifications">
@@ -816,24 +818,41 @@ function render_app_tabbar(): void
         <?php
         return;
     }
-    $homeOn = $here === 'dashboard.php';
+    $homeHref = function_exists('desk_home') ? desk_home() : 'dashboard.php';
+    $homeFile = (string) strtok($homeHref, '?');
+    $tillHome = $homeFile === 'sale.php';
+    $homeOn = $tillHome ? ($here === 'sale.php') : ($here === 'dashboard.php');
     $clientsOn = in_array($here, ['clients.php', 'client_view.php', 'client_edit.php'], true);
-    $repOn = in_array($here, ['reports.php', 'pnl.php', 'pnl_entries.php', 'pnl_savings.php', 'pnl_banking.php'], true);
+    $repOn = in_array($here, ['reports.php', 'pnl.php', 'pnl_entries.php', 'pnl_savings.php', 'pnl_banking.php', 'debtors.php'], true);
+    $canClients = !function_exists('user_can_open') || user_can_open('clients.php');
+    $canReports = function_exists('user_can_open') && user_can_open('reports.php');
+    $canDebtors = function_exists('user_can_open') && user_can_open('debtors.php');
+    if (!$canReports && $canDebtors) {
+        $reportsHref = 'debtors.php';
+    } elseif ($canReports) {
+        $reportsHref = 'reports.php';
+    } else {
+        $reportsHref = '';
+    }
     ?>
 <nav class="app-tabbar" aria-label="App" data-app-tabbar>
-  <a class="app-tab<?= $homeOn ? ' is-on' : '' ?>" href="<?= h(url('dashboard.php')) ?>">
-    <?= icon('home', 22) ?><span>Dashboard</span>
+  <a class="app-tab<?= $homeOn ? ' is-on' : '' ?>" href="<?= h(url($homeHref)) ?>">
+    <?= icon($tillHome ? 'cart' : 'home', 22) ?><span><?= $tillHome ? 'Sale till' : 'Dashboard' ?></span>
   </a>
+  <?php if ($canClients): ?>
   <a class="app-tab<?= $clientsOn ? ' is-on' : '' ?>" href="<?= h(url('clients.php')) ?>">
     <?= icon('building', 22) ?><span>Clients</span>
   </a>
+  <?php endif; ?>
   <button type="button" class="app-tab app-tab-create" data-quick aria-label="Create">
     <span class="app-tab-plus"><?= icon('plus', 26) ?></span>
     <span>Create</span>
   </button>
+  <?php if ($reportsHref !== ''): ?>
   <a class="app-tab<?= $repOn ? ' is-on' : '' ?>" href="<?= h(url($reportsHref)) ?>">
     <?= icon('reports', 22) ?><span>Reports</span>
   </a>
+  <?php endif; ?>
   <button type="button" class="app-tab" data-calc-toggle aria-label="Calculator">
     <?= icon('calculator', 22) ?><span>Calculator</span>
   </button>
@@ -945,13 +964,19 @@ function layout_end(string $extra = ''): void
   if ($showSale || $showPurch || $showStock):
   ?>
   <p>Stock</p>
-  <?php if ($showSale): ?><a href="<?= h(url('sale.php')) ?>"><?= icon('cart') ?>Sale</a><?php endif; ?>
+  <?php if ($showSale): ?><a href="<?= h(url('sale.php')) ?>"><?= icon('cart') ?>Sale till</a><?php endif; ?>
   <?php if ($showPurch): ?><a href="<?= h(url('purchases.php')) ?>"><?= icon('expense') ?>Purchases</a><?php endif; ?>
   <?php if ($showStock): ?><a href="<?= h(url('stock.php')) ?>"><?= icon('package') ?>Stock</a><?php endif; ?>
   <?php endif; ?>
+  <?php
+    $showQuickClient = !$quickRecordsOnly && (!function_exists('user_can_open') || user_can_open('clients.php'));
+    $showQuickRecord = $quickRecordsOn && user_can_records('create');
+    if ($showQuickClient || $showQuickRecord):
+  ?>
   <p>Workspace</p>
-  <?php if (!$quickRecordsOnly): ?><a href="<?= h(url('client_edit.php')) ?>"><?= icon('clients') ?>Client</a><?php endif; ?>
-  <?php if ($quickRecordsOn && user_can_records('create')): ?><a href="<?= h(url('records.php?new=1')) ?>"><?= icon('file') ?>Record</a><?php endif; ?>
+  <?php if ($showQuickClient): ?><a href="<?= h(url('client_edit.php')) ?>"><?= icon('clients') ?>Client</a><?php endif; ?>
+  <?php if ($showQuickRecord): ?><a href="<?= h(url('records.php?new=1')) ?>"><?= icon('file') ?>Record</a><?php endif; ?>
+  <?php endif; ?>
 </div>
 <?php render_desk_calculator(); ?>
 <?php render_app_tabbar(); ?>

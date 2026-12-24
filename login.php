@@ -12,7 +12,7 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST' && ($user = current_user())) {
     if (($user['role'] ?? '') === 'sales_agent') {
         redirect(function_exists('sales_home') ? sales_home() : 'sales_home.php');
     }
-    redirect(desk_safe_next((string) ($_GET['next'] ?? 'dashboard.php')));
+    redirect(desk_safe_next((string) ($_GET['next'] ?? (function_exists('desk_home') ? desk_home() : 'dashboard.php'))));
 }
 $prefillEmail = strtolower(trim((string) ($_GET['email'] ?? '')));
 if ($prefillEmail !== '' && !filter_var($prefillEmail, FILTER_VALIDATE_EMAIL)) {
@@ -52,7 +52,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $first = finish_member_first_login($user ?: []);
         $next = desk_safe_next(post('next') ?: (string) ($_GET['next'] ?? ''));
         if ($first) {
-            $next = 'dashboard.php';
+            $next = function_exists('desk_home') ? desk_home() : 'dashboard.php';
         }
         redirect($next);
     } else {

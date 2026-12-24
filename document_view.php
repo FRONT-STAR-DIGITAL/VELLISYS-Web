@@ -7,9 +7,12 @@ $id = (int) ($_GET['id'] ?? 0);
 $doc = load_document($id);
 if (!$doc) {
     flash('Document not found.', 'err');
-    redirect('dashboard.php');
+    redirect(function_exists('desk_home') ? desk_home() : 'dashboard.php');
 }
 $print = isset($_GET['print']);
+if (function_exists('require_endpoint_access')) {
+    require_endpoint_access('document_view.php', (string) ($doc['kind'] ?? ''));
+}
 
 if ($print) {
     // Thermal and iOS print the HTML slip. Chrome PDF is A4 and often blank on phones.

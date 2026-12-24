@@ -232,7 +232,9 @@ layout_start('Sale', $user);
 <div class="card" style="margin-top:16px">
   <div class="card-head">
     <h2><?= icon('receipt', 16) ?>Sales Made</h2>
+    <?php if (function_exists('user_can_kind') && user_can_kind('receipt')): ?>
     <a class="btn ghost sm" href="<?= h(url('documents.php?kind=receipt')) ?>">All receipts</a>
+    <?php endif; ?>
   </div>
   <div class="pad-form">
     <?php render_filters('sale.php', $filterKeep, ['live' => true]); ?>

@@ -133,6 +133,15 @@ function company_activities(array $opts = []): array
 function desk_safe_next(?string $next): string
 {
     $next = basename(trim((string) $next));
-    $ok = ['activities.php', 'dashboard.php', 'planner.php', 'planner_goals.php', 'settings.php', 'branches.php', 'records.php', 'tutorials.php', 'feedback.php', 'help.php', 'account.php'];
-    return in_array($next, $ok, true) ? $next : 'dashboard.php';
+    $ok = ['activities.php', 'dashboard.php', 'planner.php', 'planner_goals.php', 'settings.php', 'branches.php', 'records.php', 'tutorials.php', 'feedback.php', 'help.php', 'account.php', 'sale.php'];
+    $home = function_exists('desk_home') && function_exists('current_user') && current_user()
+        ? desk_home()
+        : 'dashboard.php';
+    if (!in_array($next, $ok, true)) {
+        return $home;
+    }
+    if (function_exists('user_can_open') && function_exists('current_user') && current_user() && !user_can_open($next)) {
+        return $home;
+    }
+    return $next;
 }

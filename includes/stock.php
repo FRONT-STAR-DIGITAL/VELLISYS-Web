@@ -47,24 +47,31 @@ function stock_item_sell_unit(array $item, ?array $party = null): float
 function require_stock(): array
 {
     $user = require_member();
+    $home = function_exists('desk_home') ? desk_home() : 'dashboard.php';
     if (!company_stock_enabled()) {
         flash('Stock is not on for this desk. Ask Vellisys to switch it on.', 'err');
-        redirect('dashboard.php');
+        redirect($home);
     }
     $script = basename((string) ($_SERVER['SCRIPT_NAME'] ?? ''));
     if ($script === 'sale.php') {
         if (function_exists('user_can_feature') && !user_can_feature('sale')) {
             flash('Your login cannot open sales.', 'err');
-            redirect('dashboard.php');
+            redirect($home);
+        }
+    } elseif ($script === 'stock_search.php') {
+        $canFind = (function_exists('user_can_feature') && (user_can_feature('stock') || user_can_feature('sale')));
+        if (!$canFind) {
+            flash('Your login cannot open stock.', 'err');
+            redirect($home);
         }
     } elseif ($script === 'purchases.php') {
         if (!stock_can_buy()) {
             flash('Your login cannot open purchases.', 'err');
-            redirect('stock.php');
+            redirect(function_exists('user_can_open') && user_can_open('stock.php') ? 'stock.php' : $home);
         }
     } elseif (function_exists('user_can_feature') && !user_can_feature('stock')) {
         flash('Your login cannot open stock.', 'err');
-        redirect('dashboard.php');
+        redirect($home);
     }
     return $user;
 }
@@ -136,9 +143,17 @@ function render_stock_subnav(string $active): void
   <nav class="planner-tabs" aria-label="Stock sections">
     <?php foreach (stock_tabs() as $key => [$label, $iconName, $href]): ?>
       <?php if ($key === 'purchases' && !stock_can_buy()) { continue; } ?>
+      <?php
+        $tabFile = (string) strtok($href, '?');
+        if (function_exists('user_can_open') && !user_can_open($tabFile)) {
+            continue;
+        }
+      ?>
       <a class="planner-tab<?= $active === $key ? ' is-on' : '' ?>" href="<?= h(url($href)) ?>"><?= icon($iconName, 16) ?><span><?= h($label) ?></span></a>
     <?php endforeach; ?>
-    <a class="planner-tab<?= $active === 'sale' ? ' is-on' : '' ?>" href="<?= h(url('sale.php')) ?>"><?= icon('cart', 16) ?><span>Sale</span></a>
+    <?php if (!function_exists('user_can_open') || user_can_open('sale.php')): ?>
+    <a class="planner-tab<?= $active === 'sale' ? ' is-on' : '' ?>" href="<?= h(url('sale.php')) ?>"><?= icon('cart', 16) ?><span>Sale till</span></a>
+    <?php endif; ?>
   </nav>
     <?php
 }

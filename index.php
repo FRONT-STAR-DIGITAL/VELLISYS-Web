@@ -5,7 +5,7 @@ if ($user = current_user()) {
     $role = (string) ($user['role'] ?? '');
     // Sales agents may open the marketing home while staying signed in (Website tab).
     if ($role !== 'sales_agent') {
-        redirect($role === 'platform' ? platform_home() : 'dashboard.php');
+        redirect($role === 'platform' ? platform_home() : (function_exists('desk_home') ? desk_home() : 'dashboard.php'));
     }
 }
 $familiar = landing_cards('familiar');

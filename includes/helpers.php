@@ -7434,6 +7434,9 @@ function render_desk_welcome_pop(array $user): void
     }
     $who = explode(' ', trim((string) ($user['name'] ?? '')))[0] ?: 'there';
     $phones = implode(' or ', product_phones());
+    $home = function_exists('desk_home') ? desk_home($user) : 'dashboard.php';
+    $canSettings = !function_exists('user_can_open') || user_can_open('settings.php');
+    $tillOnly = function_exists('user_is_till_only') && user_is_till_only($user);
     ?>
   <div class="welcome-pop" role="dialog" aria-modal="true" aria-labelledby="desk-welcome-title">
     <div class="welcome-pop-card">
@@ -7441,13 +7444,20 @@ function render_desk_welcome_pop(array $user): void
       <h2 id="desk-welcome-title">Welcome, <?= h($who) ?></h2>
       <p class="welcome-lead">Your Vellisys desk is ready. We wish you the best experience. This note appears only once.</p>
       <ol class="welcome-steps">
+        <?php if ($tillOnly): ?>
+        <li>
+          <strong>Open the Sale till</strong>
+          <span>Find a product, add it to the list, then save the sale. That is the page on your login.</span>
+        </li>
+        <?php elseif ($canSettings): ?>
         <li>
           <strong>Brand the desk</strong>
           <span>Open Settings for the company name, logo, two colours, TIN, bank and currency, so every sheet leaves in your brand.</span>
         </li>
+        <?php endif; ?>
         <li>
           <strong>Learn the loop</strong>
-          <span>Tutorials show every tab: quote, invoice, receipt, expenses and mail.</span>
+          <span><?= $tillOnly ? 'Tutorials show how the Sale till works.' : 'Tutorials show every tab: quote, invoice, receipt, expenses and mail.' ?></span>
         </li>
         <li>
           <strong>Keep the login private</strong>
@@ -7459,15 +7469,17 @@ function render_desk_welcome_pop(array $user): void
         <form method="post">
           <?= csrf_field() ?>
           <input type="hidden" name="action" value="dismiss_desk_welcome">
-          <input type="hidden" name="next" value="dashboard.php">
+          <input type="hidden" name="next" value="<?= h($home) ?>">
           <button class="btn" type="submit"><?= icon('check', 16) ?>Get started</button>
         </form>
+        <?php if ($canSettings): ?>
         <form method="post">
           <?= csrf_field() ?>
           <input type="hidden" name="action" value="dismiss_desk_welcome">
           <input type="hidden" name="next" value="settings.php">
           <button class="btn ghost" type="submit"><?= icon('palette', 16) ?>Open Settings</button>
         </form>
+        <?php endif; ?>
         <form method="post">
           <?= csrf_field() ?>
           <input type="hidden" name="action" value="dismiss_desk_welcome">
